@@ -1,0 +1,35 @@
+# 严禁提交雷蛇原厂固件、解包产物及已打包的固件更新器（版权合规）
+*.bin
+*.hex
+*.uf2
+*.resources
+*.zip
+*.7z
+*.rar
+firmware/
+extracted/
+patched/
+build_fw*/
+release/
+*FirmwareUpdater*.exe
+*StockRollback*.exe
+*FrameSync*.exe
+
+# 编译产物与临时文件
+*.exe
+*.dll
+*.pdb
+*.o
+*.elf
+*.asm
+*.log
+*.tmp
+bin/
+obj/
+.vs/
+*.user
+
+# 系统文件与本地私人配置
+.DS_Store
+Thumbs.db
+sponsor_links.txt
