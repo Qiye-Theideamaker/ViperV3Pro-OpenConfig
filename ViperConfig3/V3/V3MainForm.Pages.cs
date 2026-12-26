@@ -224,7 +224,7 @@ namespace OpenMouseHub.V3
                 _cardWinEpp.Height = 88;
             }
 
-            // --- Page 1：PAW3950 传感精调（3 条 V4 同款全宽 SmoothSlider 滑轨！） ---
+            // --- Page 1：Focus Pro 35K 传感精调（3 条 V4 同款全宽 SmoothSlider 滑轨！） ---
             int p1Y = 0;
             if (_cardFeelAdv != null)
             {
@@ -618,7 +618,7 @@ namespace OpenMouseHub.V3
             {
                 Location = new Point(0, 396), Size = new Size(CARD_W, 206),
                 CardTitle = L("实时硬件状态核对", "Live Hardware Register Check"),
-                CardSubtitle = L("一键读回传感器当前真实参数与无线帧同步锁相状态", "Read live PAW3950 registers & wireless Frame Sync status")
+                CardSubtitle = L("一键读回传感器当前真实参数与无线帧同步锁相状态", "Read live Focus Pro 35K registers & wireless Frame Sync status")
             };
             _btnReadLiveRegs = MakeMiniBtn(L("🔍 读回当前传感器实时状态", "🔍 Read Live Sensor State"), new Point(16, 48), CARD_W - 138); _btnReadLiveRegs.Height = 32;
             _btnReadLiveRegs.BackColor = UiTheme.CyanSoft; _btnReadLiveRegs.ForeColor = UiTheme.Cyan; _btnReadLiveRegs.FlatAppearance.BorderColor = UiTheme.Cyan;
@@ -743,7 +743,7 @@ namespace OpenMouseHub.V3
             UiTheme.ApplyDarkScrollbars(_txtChangelog);
             _btnDoUpdate = new Button { Text = L("启动所选固件更新器", "Launch Updater"), Location = new Point(16, 356), Size = new Size(240, 38), BackColor = UiTheme.Accent, ForeColor = Color.FromArgb(6, 18, 22), FlatStyle = FlatStyle.Flat, Font = new Font("Microsoft YaHei UI", 9.0f, FontStyle.Bold), Cursor = Cursors.Hand }; _btnDoUpdate.FlatAppearance.BorderSize = 0; _btnDoUpdate.Click += (s, e) => RunSelectedFirmwareUpdate();
             _btnDoRollback = new Button { Text = L("一键回滚原厂 v1.14.00", "Rollback v1.14.00"), Location = new Point(266, 356), Size = new Size(240, 38), BackColor = UiTheme.WarnSoft, ForeColor = UiTheme.Warn, FlatStyle = FlatStyle.Flat, Font = new Font("Microsoft YaHei UI", 8.9f, FontStyle.Bold), Cursor = Cursors.Hand }; _btnDoRollback.FlatAppearance.BorderColor = UiTheme.Warn; _btnDoRollback.FlatAppearance.BorderSize = 1; _btnDoRollback.Click += (s, e) => RunRollbackToStock();
-            _btnClearPersist = new Button { Text = L("恢复 PAW3950 基线", "Reset PAW3950"), Location = new Point(516, 356), Size = new Size(240, 38), BackColor = UiTheme.Card2, ForeColor = UiTheme.Cyan, FlatStyle = FlatStyle.Flat, Font = new Font("Microsoft YaHei UI", 8.9f, FontStyle.Bold), Cursor = Cursors.Hand }; _btnClearPersist.FlatAppearance.BorderColor = UiTheme.Cyan; _btnClearPersist.FlatAppearance.BorderSize = 1; _btnClearPersist.Click += (s, e) => RunClearPersistentSensor();
+            _btnClearPersist = new Button { Text = L("恢复原厂传感基线", "Reset Sensor Stock"), Location = new Point(516, 356), Size = new Size(240, 38), BackColor = UiTheme.Card2, ForeColor = UiTheme.Cyan, FlatStyle = FlatStyle.Flat, Font = new Font("Microsoft YaHei UI", 8.9f, FontStyle.Bold), Cursor = Cursors.Hand }; _btnClearPersist.FlatAppearance.BorderColor = UiTheme.Cyan; _btnClearPersist.FlatAppearance.BorderSize = 1; _btnClearPersist.Click += (s, e) => RunClearPersistentSensor();
             _btnCleanTemp = new Button { Text = L("清理更新器残留", "Clean Temp"), Location = new Point(766, 356), Size = new Size(240, 38), BackColor = UiTheme.Input, ForeColor = UiTheme.Text, FlatStyle = FlatStyle.Flat, Font = new Font("Microsoft YaHei UI", 8.9f, FontStyle.Bold), Cursor = Cursors.Hand }; _btnCleanTemp.FlatAppearance.BorderColor = UiTheme.Border; _btnCleanTemp.FlatAppearance.BorderSize = 1; _btnCleanTemp.Click += (s, e) => { int r1, r2; FirmwareManager.CleanAllUpdaterTempResidue(null, out r1, out r2); SetStatus(string.Format(L("✓ 已清理 {0} 项残留", "✓ Cleaned {0}"), r1), UiTheme.Accent); };
             _lblFwFlashWarn = new Label { Location = new Point(16, 402), Size = new Size(CARD_W - 32, 32), ForeColor = UiTheme.Err, Font = new Font("Microsoft YaHei UI", 8.4f, FontStyle.Bold), Text = L("⚠ 刷机红线：拔掉无线接收器、仅插 USB 线 (00C0)；双设备界面只点右侧鼠标更新，严禁点左侧接收器！", "⚠ WARNING: Unplug dongle, USB (00C0) only, ONLY update right-side Mouse!") };
             cUpd.Controls.AddRange(new Control[] { _txtManifestUrl, _btnCheckUpdate, _btnOpenOfficial, _lblFwCheckResult, _cmbReleases, _lblFwSha, _txtChangelog, _btnDoUpdate, _btnDoRollback, _btnClearPersist, _btnCleanTemp, _lblFwFlashWarn });

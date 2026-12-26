@@ -180,7 +180,7 @@ namespace OpenMouseHub.V3
                         ? (_snap.Sensor.Persist != null ? _snap.Sensor.Persist.FormatSummary(_zh) : "Empty")
                         : "Probe-only (<v1.19.00)";
                 }
-                return string.Format("Connected   : {0}\nPID         : 0x{1:X4}\nFirmware    : {2}\nDongleFW    : {3}\nOpenV3(89)  : {4}\nPollingHz   : {5}\nLOD         : {6}\nSensorChip  : {7}\nPAW3950Regs : {8}\nFlash0x98000: {9}\nLanguage    : {10}\nTabIndex    : {11}\nMacrosON    : {12} (count={13})",
+                return string.Format("Connected   : {0}\nPID         : 0x{1:X4}\nFirmware    : {2}\nDongleFW    : {3}\nOpenV3(89)  : {4}\nPollingHz   : {5}\nLOD         : {6}\nSensorChip  : {7}\nSensorRegs  : {8}\nFlash0x98000: {9}\nLanguage    : {10}\nTabIndex    : {11}\nMacrosON    : {12} (count={13})",
                     _snap.Connected, _snap.Pid, _snap.FirmwareVersion ?? "-", _snap.DongleVersion ?? "-", _snap.HookActive, _snap.PollingRateHz, lodInfo, chipInfo, liveRegs, persistInfo, _zh ? "zh" : "en", _currentTab, _macroEngine.Enabled, _macroEngine.Macros.Count);
             });
             _macroEngine.LoadFromDefault();

@@ -786,7 +786,7 @@ namespace OpenMouseHub.V3
             var t = _snap.Sensor;
             if (!_snap.Connected || !_snap.HookActive || !t.Valid)
             {
-                _lblLiveRegsCol.Text = L("[PAW3950 实时状态]\r\n等待连接鼠标读取", "[PAW3950 Live]\r\nWaiting for mouse");
+                _lblLiveRegsCol.Text = L("[传感器实时状态]\r\n等待连接鼠标读取", "[Sensor Live]\r\nWaiting for mouse");
                 _lblPersistRegsCol.Text = L("[Flash 0x098000 持久槽]\r\n等待连接鼠标读取", "[Flash 0x098000 Slot]\r\nWaiting for mouse");
                 _lblLiveRegsCol.ForeColor = _lblPersistRegsCol.ForeColor = UiTheme.Muted;
                 return;

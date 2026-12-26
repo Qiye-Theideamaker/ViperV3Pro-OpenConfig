@@ -3,7 +3,7 @@
 // 100% 基于官方原厂 v1.14.00_r2 从头自研，零第三方魔改代码依赖：
 //   - 私有通道：Class 0x0B, cmd 0x89, Magic "QY3P"
 //   - 真正掉电持久化：nRF52840 空闲 Flash 页 0x098000 (16B "QYV3" + XOR^0xA5)
-//   - 单包 13ms 批量读 16 个 PAW3950 (PID=0x59) 寄存器 (op=0x03)
+//   - 单包 13ms 批量读 16 个 Focus Pro 35K Gen-2 (PID=0x59) 寄存器 (op=0x03)
 //   - 单包落盘 Flash 并立即生效 (op=0x05) / 一键清槽秒回原厂 (op=0x06)
 //   - 持久 HID 句柄 + 精准 0xBB/BUSY 重试 + 曲线/按键按需懒加载
 // ============================================================================
@@ -746,7 +746,7 @@ namespace OpenMouseHub.V3
             return true;
         }
 
-        /// <summary>极速批量读 16 个 PAW3950 寄存器（无线自动支持 8+8 分包降级与 Flash 状态兜底！）</summary>
+        /// <summary>极速批量读 16 个 Focus Pro 35K 寄存器（无线自动支持 8+8 分包降级与 Flash 状态兜底！）</summary>
         public bool ReadLiveSensorRegisters(SensorTelemetry t)
         {
             if (t == null) return false;
