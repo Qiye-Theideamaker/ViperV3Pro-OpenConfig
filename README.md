@@ -55,6 +55,9 @@ ViperV3Pro-OpenConfig/
 │   ├── build_v3p_stage2.py   # Stage 2 本地补丁构建脚本
 │   ├── build_v3p_stage3.py   # Stage 3 本地补丁与原厂回滚包构建脚本
 │   └── build_v3p_probe.py    # 硬件通道与固件探针脚本
+├── tools/                    # Windows 零依赖一键补丁生成器源码（对标 V4 PatchBuilderV7）
+│   ├── V3PatchBuilder.cs     # 拖拽官方 v1.14.00_r2 更新器 1 秒生成 v1.20.00 与 v1.20.99 回滚包
+│   └── V3PatchBuilder.csproj # .NET 4.8 x64 单文件编译工程
 ├── README.md / README_EN.md
 ├── CHANGELOG.md
 └── LICENSE
@@ -75,9 +78,11 @@ dotnet build ViperConfig3/ViperConfig3.csproj -c Release
 ```
 
 ### 本地生成 `OpenV3 v1.20.00` 补丁固件
-请自行从雷蛇官网下载官方原厂 Viper V3 Pro `v1.14.00_r2` 固件更新器，安装 `arm-none-eabi-gcc` 与 Python 3 后在本地运行：
+方式一（Windows 推荐，零依赖）：编译或使用 `V3PatchBuilder.exe`，把从雷蛇官网下载的官方原厂 `ViperV3Pro_00C100C0_FirmwareUpdater_v1.14.00_r2.exe` 拖到 `V3PatchBuilder.exe` 图标上（或放同目录双击运行），1 秒自动在 `patched_v3\` 目录生成 `ViperV3Pro_OpenV3_v1.20.00_FrameSync.exe` 与 `ViperV3Pro_StockRollback_v1.20.99.exe`。
+
+方式二（开发者从 C 源码全量重编）：安装 `clang` 与 Python 3 后在本地运行：
 ```bash
-python3 OpenV3Pro/build_v3p_stage3.py /path/to/RazerViperV3Pro_FirmwareUpdater_v1.14.00_r2.exe
+python3 OpenV3Pro/build_v3p_stage3.py /path/to/ViperV3Pro_00C100C0_FirmwareUpdater_v1.14.00_r2.exe
 ```
 > 刷机后请务必：**拔掉 USB 线 → 底部开关拨 `OFF` 断电 ≥ 5 秒 → 再拨 `ON`**，使传感器电容彻底冷复位。
 
