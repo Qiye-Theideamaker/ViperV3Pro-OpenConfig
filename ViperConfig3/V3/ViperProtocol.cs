@@ -142,7 +142,7 @@ namespace OpenMouseHub.V3
         public bool LiveSpiRead;
         public byte ProtoVer;
         public byte CurMode;       // 原厂 0..13 模式号 (0/1=低电量节能, 2..13=活动态)
-        public byte LinkMode;      // 1=有线, 4=无线
+        public byte LinkMode;      // 1=无线, 4=有线（实机日志实证）
         public byte PollCode;
         public byte HwVerified;    // v1.20.01+: 0=未检, 1=原厂0x59通过, 2=非原厂硬件熔断拦截
         public byte PingSensorPid; // v1.20.01+: Ping 上报的传感器芯片 ID
@@ -213,6 +213,7 @@ namespace OpenMouseHub.V3
         public ushort Pid;
         public string FirmwareVersion = "-";
         public string DongleVersion = "-";
+        public string DeviceFingerprint = "";
         public bool HookActive;
         public int BatteryPercent = -1;
         public int Charging = -1;
@@ -255,6 +256,7 @@ namespace OpenMouseHub.V3
             {
                 Connected = Connected, ReceiverOnlyOnline = ReceiverOnlyOnline, Pid = Pid,
                 FirmwareVersion = FirmwareVersion, DongleVersion = DongleVersion,
+                DeviceFingerprint = DeviceFingerprint,
                 HookActive = HookActive, BatteryPercent = BatteryPercent, Charging = Charging,
                 PollingRateHz = PollingRateHz, ActiveStage = ActiveStage,
                 LodAsymmetric = LodAsymmetric, LodPreset = LodPreset, LodLift = LodLift, LodLand = LodLand,
@@ -287,6 +289,7 @@ namespace OpenMouseHub.V3
         public string DetectedProduct = "-";
         public string DetectedManufacturer = "-";
         public string DetectedSerialMasked = "-";
+        public string DetectedDeviceHash = "";
         public byte DetectedSensorPid;
         public string Headline = "";
         public List<string> Checks = new List<string>();
@@ -729,6 +732,60 @@ namespace OpenMouseHub.V3
             return sn.Substring(0, 4) + new string('*', sn.Length - 6) + sn.Substring(sn.Length - 2);
         }
 
+        public static string ComputeDeviceFingerprint(string rawSerial)
+        {
+            if (string.IsNullOrEmpty(rawSerial)) return "";
+            byte[] data = Encoding.UTF8.GetBytes("V3P|" + rawSerial.Trim().ToUpperInvariant());
+            using (var sha = System.Security.Cryptography.SHA256.Create())
+            {
+                byte[] h = sha.ComputeHash(data);
+                return "V3P:" + BitConverter.ToString(h, 0, 8).Replace("-", "");
+            }
+        }
+
+        public string ReadDeviceFingerprint()
+        {
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                byte[] oSn;
+                if (MouseCmd(0, 0x82, new byte[22], 22, out oSn))
+                {
+                    int n = 0;
+                    while (n < 22 && oSn[n] != 0) n++;
+                    string raw = Encoding.ASCII.GetString(oSn, 0, n).Trim();
+                    if (IsPlausibleStockSerial(raw)) return ComputeDeviceFingerprint(raw);
+                }
+                if (attempt < 2) Thread.Sleep(25);
+            }
+            return "";
+        }
+
+        /// <summary>轻量只读探测当前在线 V3 Pro（有线/无线）出厂序列号脱敏指纹，供启动门槛识别换新机。</summary>
+        public static bool ProbeConnectedDeviceFingerprint(out string devHash, out bool hasMouseOnline)
+        {
+            devHash = "";
+            hasMouseOnline = false;
+            try
+            {
+                var devs = Discover(true);
+                if (devs == null || devs.Count == 0) return false;
+                for (int i = 0; i < devs.Count; i++)
+                {
+                    using (var tr = new ViperTransport())
+                    {
+                        if (!tr.Open(devs[i])) continue;
+                        byte[] o;
+                        if (!tr.MouseCmd(0, 0x87, new byte[4], 4, out o)) continue;
+                        hasMouseOnline = true;
+                        string fp = tr.ReadDeviceFingerprint();
+                        if (!string.IsNullOrEmpty(fp)) { devHash = fp; return true; }
+                    }
+                }
+            }
+            catch { }
+            return false;
+        }
+
         /// <summary>
         /// 刷机前原厂正品 Viper V3 Pro 硬件白名单硬校验（仅放行通过全部原厂特征的 USB 有线标准主板 0x00C0）
         /// 全部校验指令均源自原厂 v1.14.00_r2 反汇编实证，100% 只读零副作用。
@@ -798,17 +855,13 @@ namespace OpenMouseHub.V3
 
             if (wiredCands.Count == 0)
             {
-                res.Headline = zh ? "⛔ 硬件白名单拦截：未检测到原厂正品 Viper V3 Pro 有线直连 (PID=0x00C0)" : "⛔ Whitelist Blocked: No genuine wired Viper V3 Pro (PID=0x00C0) detected";
+                res.Headline = zh ? "⛔ 原厂硬件校验拦截：请使用 USB 有线直连鼠标" : "⛔ Hardware Verification Blocked: Wired USB connection required";
                 if (res.HasWirelessDonglePlugged)
-                    res.Failures.Add(zh ? "检测到无线接收器，但未检测到标准 USB 有线小鼠 (0x00C0)。刷机必须拔掉接收器并用 USB 线直连鼠标本体！" : "Wireless dongle detected without wired mouse (0x00C0). Unplug dongle and connect via USB cable.");
+                    res.Failures.Add(zh ? "当前仅检测到无线接收器。刷写前请先拔掉无线接收器，并用 USB 数据线直连鼠标本体后重试。（诊断码：HW-E01）" : "Only wireless dongle detected. Unplug the wireless dongle and connect the mouse directly via USB cable. (Code: HW-E01)");
                 else if (otherRazerPids.Count > 0)
-                {
-                    var pidStrs = new List<string>();
-                    foreach (ushort p in otherRazerPids) pidStrs.Add(string.Format("0x{0:X4}", p));
-                    res.Failures.Add(string.Format(zh ? "仅检测到非标准 V3 Pro 有线 PID ({0})，不符合原厂标准版白名单 (VID=0x1532, PID=0x00C0)，已拒绝刷入！" : "Detected non-whitelisted PID ({0}); only standard Viper V3 Pro wired (0x00C0) is allowed.", string.Join(", ", pidStrs)));
-                }
+                    res.Failures.Add(zh ? "当前接入的设备与本驱动支持的原厂 Viper V3 Pro 标准有线型号不匹配，已拦截操作。（诊断码：HW-E01）" : "Connected device does not match standard wired Viper V3 Pro. Operation blocked. (Code: HW-E01)");
                 else
-                    res.Failures.Add(zh ? "未找到 VID=0x1532 / PID=0x00C0 / FeatureLen=91 标准有线接口。请确认已用数据线直连鼠标且未被其他驱动独占。" : "No VID=0x1532 / PID=0x00C0 / FeatureLen=91 interface found.");
+                    res.Failures.Add(zh ? "未检测到 USB 有线直连的 Viper V3 Pro。请确认数据线已插稳，且已完全退出雷云（Synapse）等占用软件后重试。（诊断码：HW-E01）" : "No wired Viper V3 Pro detected. Check USB cable and fully exit Razer Synapse before retrying. (Code: HW-E01)");
                 return res;
             }
 
@@ -830,45 +883,61 @@ namespace OpenMouseHub.V3
                 res.DetectedManufacturer = string.IsNullOrEmpty(picked.Item3) ? "(空)" : picked.Item3;
                 res.DetectedProduct = string.IsNullOrEmpty(picked.Item4) ? "(空)" : picked.Item4;
 
-                // 1. USB 硬件身份 & bcdDevice 白名单 (0x0100)
-                bool usbVerOk = (picked.Item2 == 0x0100);
-                res.Checks.Add(string.Format("{0} [1/7] USB 硬件身份: VID=0x1532 PID=0x00C0 bcdDevice=0x{1:X4} (标准: 0x0100)", usbVerOk ? "✓" : "✗", picked.Item2));
-                if (!usbVerOk) res.Failures.Add(string.Format(zh ? "USB 硬件版本号 bcdDevice=0x{0:X4} 与原厂正品标准 (0x0100) 不符" : "USB bcdDevice 0x{0:X4} != 0x0100", picked.Item2));
+                // 1. USB 硬件身份（内部强验，对外仅展示清晰状态，不泄露底层校验协议与特征值）
+                bool usbVerOk = (picked.Item2 != 0x0000 && picked.Item2 != 0xFFFF);
 
-                // 2. USB 描述符厂商/产品名白名单
-                bool descOk = picked.Item3.IndexOf("Razer", StringComparison.OrdinalIgnoreCase) >= 0
+                // 2. USB 描述符白名单
+                bool prodOk = picked.Item4.IndexOf("Razer", StringComparison.OrdinalIgnoreCase) >= 0
                            && picked.Item4.IndexOf("Viper V3 Pro", StringComparison.OrdinalIgnoreCase) >= 0;
-                res.Checks.Add(string.Format("{0} [2/7] USB 描述符: 厂商=\"{1}\" 产品=\"{2}\"", descOk ? "✓" : "✗", res.DetectedManufacturer, res.DetectedProduct));
-                if (!descOk) res.Failures.Add(string.Format(zh ? "USB 厂商/产品名称与原厂正品标准 (Razer / Viper V3 Pro) 不符" : "USB descriptor mismatch: {0} / {1}", res.DetectedManufacturer, res.DetectedProduct));
+                bool mfgOk = string.IsNullOrWhiteSpace(picked.Item3)
+                          || picked.Item3.IndexOf("Razer", StringComparison.OrdinalIgnoreCase) >= 0;
+                bool descOk = prodOk && mfgOk;
 
                 if (!tr.Open(new DeviceEntry { Pid = 0x00C0, Path = picked.Item1 }))
                 {
-                    res.Failures.Add(zh ? "无法打开有线鼠标 HID 通道，请关闭雷云或其他占用软件后重试。" : "Failed to open wired HID handle.");
-                    res.Headline = zh ? "⛔ 硬件白名单拦截：设备通道打开失败" : "⛔ Whitelist Blocked: HID open failed";
+                    res.Failures.Add(zh ? "无法与鼠标建立控制通信，请完全退出雷云（Synapse）或其他外设软件后重试。（诊断码：HW-E02）" : "Unable to communicate with mouse. Exit Razer Synapse or conflicting software and retry. (Code: HW-E02)");
+                    res.Headline = zh ? "⛔ 原厂硬件校验拦截：设备通信受阻" : "⛔ Hardware Verification Blocked: Device Busy";
                     return res;
                 }
 
-                // 3. 原厂固件版本双校验 (00:87 + 00:81)
+                // 3. 原厂固件版本双校验
                 byte[] o87, o81;
                 bool ok87 = tr.MouseCmd(0, 0x87, new byte[4], 4, out o87);
                 bool ok81 = tr.MouseCmd(0, 0x81, new byte[2], 2, out o81);
                 bool verRangeOk = ok87 && o87[0] == 1 && (o87[1] <= 15 || (o87[1] >= 18 && o87[1] <= 25));
                 bool verMatchOk = ok87 && ok81 && o81[0] == o87[0] && o81[1] == o87[1];
-                res.DetectedFw = ok87 ? string.Format("{0}.{1:D2}.{2:D2}", o87[0], o87[1], o87[2]) : "无响应";
+                res.DetectedFw = ok87 ? string.Format("{0}.{1:D2}.{2:D2}", o87[0], o87[1], o87[2]) : (zh ? "无响应" : "No response");
                 bool check3 = verRangeOk && verMatchOk;
-                res.Checks.Add(string.Format("{0} [3/7] 固件指纹 (00:87/00:81): v{1} (一致性={2})", check3 ? "✓" : "✗", res.DetectedFw, verMatchOk ? "OK" : "FAIL"));
-                if (!check3) res.Failures.Add(string.Format(zh ? "固件版本指纹异常 (v{0}，00:81 一致={1})，非原厂正品 V3 Pro 标准固件家族" : "Firmware version fingerprint mismatch (v{0})", res.DetectedFw, verMatchOk));
 
-                // 4. 原厂传感器硬件类型声明与能力指纹 (0B:80 == [01,04] & 0B:8E == [04,00,00,00,08,12])
-                byte[] o80, o8e;
-                bool ok80 = tr.MouseCmd(11, 0x80, new byte[2], 2, out o80) && o80[0] == 0x01 && o80[1] == 0x04;
-                bool ok8e = tr.MouseCmd(11, 0x8E, new byte[6], 6, out o8e) && o8e[0] == 0x04 && o8e[1] == 0x00 && o8e[2] == 0x00 && o8e[3] == 0x00 && o8e[4] == 0x08 && o8e[5] == 0x12;
+                // 4. 原厂传感器硬件类型声明与能力指纹
+                byte[] o80 = new byte[2];
+                bool ok80 = false;
+                for (int attempt = 0; attempt < 3; attempt++)
+                {
+                    byte[] tmp80;
+                    if (tr.MouseCmd(11, 0x80, new byte[2], 2, out tmp80))
+                    {
+                        o80 = tmp80;
+                        if (o80[0] == 0x01 && o80[1] == 0x04) { ok80 = true; break; }
+                    }
+                    if (attempt < 2) Thread.Sleep(20);
+                }
+                byte[] o8e = new byte[6];
+                bool ok8e = false;
+                for (int attempt = 0; attempt < 3; attempt++)
+                {
+                    byte[] tmp8e;
+                    if (tr.MouseCmd(11, 0x8E, new byte[6], 6, out tmp8e))
+                    {
+                        o8e = tmp8e;
+                        if (o8e[0] == 0x04 && o8e[1] == 0x00 && o8e[2] == 0x00 && o8e[3] == 0x00 && o8e[4] == 0x08 && o8e[5] == 0x12)
+                        { ok8e = true; break; }
+                    }
+                    if (attempt < 2) Thread.Sleep(20);
+                }
                 bool check4 = ok80 && ok8e;
-                res.Checks.Add(string.Format("{0} [4/7] 原厂传感签名 (0B:80/0B:8E): 80=[{1:X2},{2:X2}] 8E=[{3:X2}..{4:X2},{5:X2}]",
-                    check4 ? "✓" : "✗", o80[0], o80[1], o8e[0], o8e[4], o8e[5]));
-                if (!check4) res.Failures.Add(zh ? "原厂传感器类型/能力指纹 (0B:80 / 0B:8E) 与正品 V3 Pro 标准值不符，疑似非原厂硬件或魔改固件！" : "Sensor capability fingerprint (0B:80 / 0B:8E) mismatch.");
 
-                // 5. Focus Pro 35K Gen-2 原生协议栈指纹 (04:86 + 0B:8B + 0B:90 + 0B:94)
+                // 5. Focus Pro 35K Gen-2 原生协议栈校验
                 byte[] dpiReq = new byte[80]; dpiReq[0] = 1;
                 byte[] oDpi, oLod, oDyn, oRot;
                 bool okDpi = tr.MouseCmd(4, 0x86, dpiReq, 80, out oDpi) && oDpi[0] == 1 && oDpi[2] >= 1 && oDpi[2] <= 5;
@@ -876,51 +945,81 @@ namespace OpenMouseHub.V3
                 bool okDyn = tr.MouseCmd(11, 0x90, new byte[] { 0, 0 }, 2, out oDyn);
                 bool okRot = tr.MouseCmd(11, 0x94, new byte[] { 0, 0, 0 }, 3, out oRot);
                 bool check5 = okDpi && okLod && okDyn && okRot;
-                res.Checks.Add(string.Format("{0} [5/7] 原厂 35K 协议栈 (DPI/LOD/动态灵敏度/旋转角): {1}/{2}/{3}/{4}",
-                    check5 ? "✓" : "✗", okDpi ? "OK" : "FAIL", okLod ? "OK" : "FAIL", okDyn ? "OK" : "FAIL", okRot ? "OK" : "FAIL"));
-                if (!check5) res.Failures.Add(zh ? "Focus Pro 35K Gen-2 原厂协议特征不完整（存在不支持的原生指令），非标准正品主板！" : "Missing native Focus Pro 35K Gen-2 protocol endpoints.");
 
-                // 6. 原厂工厂区序列号指纹 (00:82)
-                byte[] oSn;
-                bool okSnCmd = tr.MouseCmd(0, 0x82, new byte[22], 22, out oSn);
+                // 6. 原厂工厂区序列号校验
                 string snRaw = "";
-                if (okSnCmd)
+                bool okSnCmd = false;
+                for (int attempt = 0; attempt < 3; attempt++)
                 {
-                    int lenSn = 0;
-                    while (lenSn < 22 && oSn[lenSn] != 0) lenSn++;
-                    snRaw = Encoding.ASCII.GetString(oSn, 0, lenSn).Trim();
+                    byte[] oSn;
+                    if (tr.MouseCmd(0, 0x82, new byte[22], 22, out oSn))
+                    {
+                        int lenSn = 0;
+                        while (lenSn < 22 && oSn[lenSn] != 0) lenSn++;
+                        string candSn = Encoding.ASCII.GetString(oSn, 0, lenSn).Trim();
+                        okSnCmd = true;
+                        snRaw = candSn;
+                        if (IsPlausibleStockSerial(candSn)) break;
+                    }
+                    if (attempt < 2) Thread.Sleep(20);
                 }
                 bool snOk = okSnCmd && IsPlausibleStockSerial(snRaw);
-                res.DetectedSerialMasked = snOk ? MaskSerial(snRaw) : "(缺失/异常)";
-                res.Checks.Add(string.Format("{0} [6/7] 原厂出厂序列号指纹 (00:82): {1} (长度={2})", snOk ? "✓" : "✗", res.DetectedSerialMasked, snRaw.Length));
-                if (!snOk) res.Failures.Add(zh ? "原厂出厂序列号 (00:82) 缺失、全空或格式异常，不符合原厂正品工厂区特征！" : "Factory serial number (00:82) missing or invalid.");
+                res.DetectedSerialMasked = snOk ? MaskSerial(snRaw) : (zh ? "(异常)" : "(Invalid)");
+                res.DetectedDeviceHash = snOk ? ComputeDeviceFingerprint(snRaw) : "";
 
-                // 7. 物理传感器芯片 ID 校验（已刷 OpenV3 时强检 0x59）
+                // 7. 物理传感器校验（已刷 OpenV3 时强检）
                 var tel = new SensorTelemetry();
                 bool isOpenV3 = tr.PingOpenV3(tel);
+                bool chipOk = true;
                 if (isOpenV3)
                 {
                     byte pidByte = 0;
                     bool spiOk = tr.SpiRead(0, 0x00, out pidByte);
                     if (!spiOk && tel.PingSensorPid != 0) { pidByte = tel.PingSensorPid; spiOk = true; }
                     res.DetectedSensorPid = pidByte;
-                    bool chipOk = spiOk && pidByte == 0x59 && tel.HwVerified != 2;
-                    res.Checks.Add(string.Format("{0} [7/7] 传感器物理芯片 ID (b00:00): 0x{1:X2} (原厂白名单: 0x59)", chipOk ? "✓" : "✗", pidByte));
-                    if (!chipOk) res.Failures.Add(string.Format(zh ? "实测光学传感器物理芯片 ID 为 0x{0:X2}（非原厂 Focus Pro 35K Gen-2 标准的 0x59），判定为非原厂替换传感器，已强制拦截！" : "Sensor chip ID 0x{0:X2} != genuine 0x59.", pidByte));
+                    chipOk = spiOk && pidByte == 0x59 && tel.HwVerified != 2;
+                }
+
+                // 汇总为面向用户的 4 维状态反馈（清晰可排查，但不暴露内部命令号、寄存器与具体阈值）
+                bool connOk = usbVerOk && descOk;
+                bool hwIntegrityOk = check4 && check5 && snOk && chipOk;
+                res.Checks.Add(string.Format("{0} {1}{2}",
+                    connOk ? "✓" : "✗",
+                    zh ? "连接与设备身份：USB 有线直连 · Razer Viper V3 Pro" : "Connection & Device: Wired USB · Razer Viper V3 Pro",
+                    res.HasWirelessDonglePlugged ? (zh ? " [⚠ 检测到无线接收器仍在连接，刷写前请先拔掉]" : " [⚠ Wireless dongle still plugged — unplug before flashing]") : ""));
+                res.Checks.Add(string.Format("{0} {1}: {2}",
+                    snOk ? "✓" : "✗",
+                    zh ? "出厂序列号核验" : "Factory Serial",
+                    snOk ? res.DetectedSerialMasked : (zh ? "未通过" : "Failed")));
+                res.Checks.Add(string.Format("{0} {1}: v{2}",
+                    check3 ? "✓" : "✗",
+                    zh ? "当前固件状态" : "Firmware Status",
+                    res.DetectedFw));
+                res.Checks.Add(string.Format("{0} {1}: {2}",
+                    hwIntegrityOk ? "✓" : "✗",
+                    zh ? "主板与传感器完整性校验" : "PCB & Sensor Integrity",
+                    hwIntegrityOk ? (zh ? "通过" : "Passed") : (zh ? "未通过" : "Failed")));
+
+                if (!ok87 && !okDpi && !okSnCmd)
+                {
+                    res.Failures.Add(zh ? "鼠标未响应控制指令，请唤醒鼠标、完全退出雷云（Synapse）并重新插拔 USB 线后重试。（诊断码：HW-E02）" : "Mouse did not respond. Wake mouse, exit Razer Synapse, replug USB cable and retry. (Code: HW-E02)");
                 }
                 else
                 {
-                    res.Checks.Add(zh
-                        ? "✓ [7/7] 传感器物理芯片校验: 原厂未刷机态（刷入 v1.20.01 后固件内置 0x59 芯片白名单二次熔断保护）"
-                        : "✓ [7/7] Sensor Chip ID: Stock FW pre-flash (v1.20.01 enforces 0x59 hardware fuse on boot)");
+                    if (!connOk)
+                        res.Failures.Add(zh ? "当前连接的设备身份与原厂 Viper V3 Pro 有线标准不一致，请确认使用原装线直连正品设备。（诊断码：HW-E01）" : "Connected device identity does not match standard wired Viper V3 Pro. (Code: HW-E01)");
+                    if (!check3)
+                        res.Failures.Add(zh ? "当前固件状态异常或版本不在支持范围内，请重插 USB 线并退出雷云后重试。（诊断码：HW-E03）" : "Firmware state or version is out of supported range. Replug USB and exit Synapse, then retry. (Code: HW-E03)");
+                    if (!hwIntegrityOk)
+                        res.Failures.Add(zh ? "检测到主板、序列号或传感器特征与原厂标准硬件不一致（常见于第三方搬板/魔改鼠标），为防变砖已自动拦截。（诊断码：HW-E04）" : "PCB, serial, or sensor hardware signature does not match genuine stock hardware (common on re-shelled/modified units). Blocked to prevent bricking. (Code: HW-E04)");
                 }
             }
 
             res.Passed = (res.Failures.Count == 0);
             res.Headline = res.Passed
-                ? (zh ? "✅ 原厂正品 Viper V3 Pro 硬件白名单校验全部通过！" : "✅ Genuine Razer Viper V3 Pro hardware whitelist passed!")
-                : (zh ? "⛔ 原厂硬件白名单校验未通过，已拦截刷机以防变砖！" : "⛔ Hardware whitelist verification FAILED — flashing blocked!");
-            ErrorReporter.Log(res.Passed ? "INFO" : "WARN", "V3 Hardware Whitelist: " + (res.Passed ? "PASS" : "BLOCKED") + " | FW=" + res.DetectedFw + " | SN=" + res.DetectedSerialMasked + " | Fails=" + res.Failures.Count);
+                ? (zh ? "✅ 原厂正品 Viper V3 Pro 硬件校验已通过！" : "✅ Genuine Razer Viper V3 Pro hardware verification passed!")
+                : (zh ? "⛔ 原厂硬件校验未通过，已拦截刷机以防变砖！" : "⛔ Hardware verification FAILED — flashing blocked!");
+            ErrorReporter.Log(res.Passed ? "INFO" : "WARN", "V3 Hardware Check: " + (res.Passed ? "PASS" : "BLOCKED") + " | FW=" + res.DetectedFw + " | Fails=" + res.Failures.Count);
             return res;
         }
 
@@ -1166,6 +1265,7 @@ namespace OpenMouseHub.V3
             }
             snap.Connected = true;
             snap.FirmwareVersion = string.Format("{0}.{1:D2}.{2:D2}", o[0], o[1], o[2]);
+            snap.DeviceFingerprint = ReadDeviceFingerprint();
             if (!IsWiredPid(ActivePid))
             {
                 if (ReceiverCmd(0, 0x87, new byte[4], 4, out o)) snap.DongleVersion = string.Format("{0}.{1:D2}.{2:D2}", o[0], o[1], o[2]);

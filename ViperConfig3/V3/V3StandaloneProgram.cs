@@ -12,17 +12,15 @@ namespace OpenMouseHub.V3
 {
     static class V3StandaloneProgram
     {
-        [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
-
         [STAThread]
         static int Main(string[] args)
         {
-            try { SetProcessDPIAware(); } catch { }
+            UiTheme.EnablePerMonitorV2Dpi();
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             UiTheme.EnsureAppDarkMode();
 
-            bool selftest = false, preview = false, clearPersist = false;
+            bool selftest = false, preview = false, clearPersist = false, startInTray = false;
             bool zh = System.Globalization.CultureInfo.CurrentUICulture.Name.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
             for (int i = 0; i < args.Length; i++)
             {
@@ -30,6 +28,7 @@ namespace OpenMouseHub.V3
                 if (a.Equals("--selftest", StringComparison.OrdinalIgnoreCase)) selftest = true;
                 else if (a.Equals("--preview", StringComparison.OrdinalIgnoreCase)) preview = true;
                 else if (a.Equals("--clear-persist", StringComparison.OrdinalIgnoreCase)) clearPersist = true;
+                else if (a.Equals("--tray", StringComparison.OrdinalIgnoreCase) || a.Equals("--minimized", StringComparison.OrdinalIgnoreCase)) startInTray = true;
                 else if (a.Equals("--en", StringComparison.OrdinalIgnoreCase)) zh = false;
                 else if (a.Equals("--zh", StringComparison.OrdinalIgnoreCase)) zh = true;
             }
@@ -39,8 +38,53 @@ namespace OpenMouseHub.V3
 
             ErrorReporter.InstallGlobalHandlers(zh);
             Application.AddMessageFilter(new WheelGuardFilter());
-            Application.Run(new V3MainForm(preview, zh, true));
+            int _c1, _c2; FirmwareManager.CleanAllUpdaterTempResidue(null, out _c1, out _c2);
+
+            if (!preview && !RunStartupHardwareGateIfNeeded(zh))
+                return 0;
+
+            Application.Run(new V3MainForm(preview, zh, true, startInTray));
             return 0;
+        }
+
+        static bool RunStartupHardwareGateIfNeeded(bool zh)
+        {
+            UiPrefs prefs = UiPrefs.Load();
+            UiTheme.ApplyAccent(System.Drawing.Color.FromArgb(prefs.AccentRgb), prefs.BorderTintPct);
+            UiTheme.AnimationsEnabled = prefs.EnableUiAnimations;
+
+            // 已有本机有效签名认证记录的老用户直接秒进主界面（0ms 不阻塞启动），
+            // 换插新鼠标/异常鼠标由主界面后台异步读快照后的 CheckRuntimeNewDeviceGate() 自动拦截！
+            if (prefs.HasAnyVerifiedDevice()) return true;
+
+            using (var dlg = new HardwareGateDialog(
+                "ViperConfig 3",
+                "Razer Viper V3 Pro",
+                "PID=0x00C0",
+                zh ? ViperTransport.FLASH_DISCLAIMER_ZH : ViperTransport.FLASH_DISCLAIMER_EN,
+                zh,
+                false,
+                "OpenMouseHub.app_icon.png",
+                () => {
+                    var wl = ViperTransport.VerifyGenuineHardwareForFlashing(zh);
+                    return new HardwareGateCheckResult
+                    {
+                        Passed = wl.Passed,
+                        HasWirelessDonglePlugged = wl.HasWirelessDonglePlugged,
+                        DeviceHash = wl.DetectedDeviceHash,
+                        Headline = wl.Headline,
+                        ReportText = wl.BuildReportText(zh)
+                    };
+                }))
+            {
+                if (dlg.ShowDialog() == DialogResult.OK && !string.IsNullOrEmpty(dlg.VerifiedDeviceHash))
+                {
+                    prefs.AddVerifiedDevice(dlg.VerifiedDeviceHash);
+                    prefs.Save();
+                    return true;
+                }
+                return false;
+            }
         }
 
         static int RunClearPersistCli(bool zh)
@@ -68,8 +112,20 @@ namespace OpenMouseHub.V3
                 if (!ViperTransport.IsSupportedV3Pid(0x00C0) || !ViperTransport.IsSupportedV3Pid(0x00C1) || !ViperTransport.IsSupportedV3Pid(0x00B3) || !ViperTransport.IsSupportedV3Pid(0x00A4))
                     throw new Exception("V3 PID matrix fail");
                 if (ViperTransport.NormalizeDpi(50000) != 35000) throw new Exception("V3 35K clamp fail");
-                using (var f3 = new V3MainForm(true, zh, true)) { f3.CreateControl(); f3.Size = new System.Drawing.Size(960, 640); }
-                Console.WriteLine("SELFTEST_PASS: ViperConfig 3 " + ErrorReporter.APP_VERSION + " standalone passed.");
+                using (var f3 = new V3MainForm(true, zh, true))
+                {
+                    f3.CreateControl();
+                    // 多缩放倍率 + 宽/窄窗口自适应布局压力自检
+                    float[] testScales = new[] { 1.0f, 1.25f, 1.5f, 1.75f, 2.0f };
+                    foreach (float sc in testScales)
+                    {
+                        UiTheme.DpiScale = sc;
+                        f3.Size = new System.Drawing.Size((int)(960 * sc), (int)(660 * sc));
+                        f3.RunLayoutAuditForScale(sc);
+                    }
+                    UiTheme.DpiScale = 1.0f;
+                }
+                Console.WriteLine("SELFTEST_PASS: ViperConfig 3 " + ErrorReporter.APP_VERSION + " standalone + multi-DPI layout audit passed.");
                 return 0;
             }
             catch (Exception ex)

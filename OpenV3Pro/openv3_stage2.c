@@ -35,7 +35,7 @@
 #define FN_WDT_FEED          ((void (*)(void))((0x000277DCU + RAM_DELTA) | 1U))
 
 /* 原厂 RAM 变量与 DMA 缓冲区（100% dev2_114.asm 实证） */
-#define RAM_LINK_MODE        ((volatile uint8_t *)0x20000044U)  /* 1=USB, 4=RF */
+#define RAM_LINK_MODE        ((volatile uint8_t *)0x20000044U)  /* 1=RF(无线), 4=USB(有线) */
 #define RAM_DPI_XY           ((volatile uint8_t *)0x200000FEU)  /* 4 bytes */
 #define RAM_MODE_CUR         ((volatile uint8_t *)0x2000020AU)  /* 0..13 */
 #define RAM_SPI_BUSY         ((volatile uint8_t *)0x2000021BU)  /* [0x20000219+2] */

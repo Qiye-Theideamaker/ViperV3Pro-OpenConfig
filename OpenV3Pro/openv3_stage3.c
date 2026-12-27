@@ -38,7 +38,7 @@
 #define FN_WDT_FEED          ((void (*)(void))((0x000277DCU + RAM_DELTA) | 1U))
 
 /* 原厂 RAM 变量与 DMA 缓冲区 */
-#define RAM_LINK_MODE        ((volatile uint8_t *)0x20000044U)  /* 1=USB, 4=RF */
+#define RAM_LINK_MODE        ((volatile uint8_t *)0x20000044U)  /* 1=RF(无线), 4=USB(有线) 实机13次日志实证 */
 #define RAM_DPI_XY           ((volatile uint8_t *)0x200000FEU)  /* 4 bytes */
 #define RAM_MODE_CUR         ((volatile uint8_t *)0x2000020AU)  /* 0..13 */
 #define RAM_SPI_BUSY         ((volatile uint8_t *)0x2000021BU)  /* [0x20000219+2] */
@@ -605,7 +605,7 @@ static void apply_persistent_cfg(void) {
     st->ft_us      = ft_us;
     st->cooldown   = 8U;
 
-    if (want_fs && *RAM_LINK_MODE == 4U) {
+    if (want_fs && *RAM_LINK_MODE == 1U) {
         fs_hw_arm(st);
     } else {
         fs_hw_disarm(st);
@@ -659,7 +659,7 @@ void burst_hook(void) {
 
     uint8_t link = *RAM_LINK_MODE;
     uint8_t mode = *RAM_MODE_CUR;
-    if (link != 4U || mode < 2U) {
+    if (link != 1U || mode < 2U) {
         st->fs_active = 0U;
         return;
     }

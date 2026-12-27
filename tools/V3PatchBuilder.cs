@@ -57,7 +57,7 @@ class V3PatchBuilder
     const uint VERSION_BYTES_ADDR    = 0x0002785E;
     const uint PAYLOAD_FLASH_ADDR    = 0x00029D00;
 
-    const string PAYLOAD_EXPECTED_SHA256 = "4C8458EE8BB28751B9CF82F470C023746E589ABFB1AE815B3A89D143BCFF1E79";
+    const string PAYLOAD_EXPECTED_SHA256 = "3EEA9B30AD59C9D4B13C279DB99517AAAEB7FF39268D8CBB2FE8B2388B660251";
 
     // 由 OpenV3Pro/openv3_stage3.c 通过 clang + build_v3p_stage3.py 纯自研编译链接的 5,576B Thumb-2 载荷
     const string PAYLOAD_BASE64 =
@@ -79,8 +79,8 @@ class V3PatchBuilder
         "UlBGAiEAI8LyAwQBkqBHTPLpJ8LyAgcH8TwJASDIRxEguEcDIMhHSPIFAMDyCQBEeREgwEfPIIr4AACK+AFAAZpA9hE03fgUgFBG" +
         "AiEAI8LyAwSgRwEgyEcRILhHAyDIRwaYA59I6hAQwAcK0AfwAQMNIEghASK48QAPGL8AIwDw5v0GmEDyRAnd+AigBJyABsLyAAkG" +
         "1cfzQAMFIEQhQCIA8NX9BphI6pAQwAcK0MfzgAMAIEAhgCK48QAPGL8BIwDwxf0BIADwcP1A8hshACDC8gABv/NfjwhwhvgFsPCI" +
-        "uPEADwDxAQDwgKTxAQCG+AmAdHO0c/BzBPEBADB0T/AIAIb4EaAwdT/0eK2Z+AAABCh/9HOtB7C96PBPAPDPvEDyGyG/81+PACDC" +
-        "8gABCHCc5bC1QPK9cEjyAAXC8gMAwvIDBYBHKGhD8jMxxfJZEYhCQPAVgWh6ACgA8BGBqH0BKEDwDYFEIMLyAAACeJD4xhEEKkbR" +
+        "uPEADwDxAQDwgKTxAQCG+AmAdHO0c/BzBPEBADB0T/AIAIb4EaAwdT/0eK2Z+AAAASh/9HOtB7C96PBPAPDPvEDyGyG/81+PACDC" +
+        "8gABCHCc5bC1QPK9cEjyAAXC8gMAwvIDBYBHKGhD8jMxxfJZEYhCQPAVgWh6ACgA8BGBqH0BKEDwDYFEIMLyAAACeJD4xhEBKkbR" +
         "ASlE2el6S/JQAsTyAQIRu+l6AbtP8gRRRvIcFELyAQPE8gEBT/SAXMTyAATA8gIDwfgEwMT4EDQAIyNgzGYKZ8H4AMABIely0vgA" +
         "Felh63SrYWt1K3MBJEvyVFFUYMTyAQEJaNL4ADWQ+NAEanpysaxyKn0SsSp9AToqdQIoCdAEKAzRb/AXAk/wDgwS4AAgqHKwvW/w" +
         "EwJP8AgMCuBP8AUMb/ARAgcoiL9P8BoMiL9v8B0C7GmjQiDR6Hz/KALQ6HwBMOh06HwGKCvTACCoYShzaHWoe2l7iEIA8JaAKH0A" +
@@ -180,14 +180,12 @@ class V3PatchBuilder
     static int Main(string[] args)
     {
         bool interactive = !Console.IsOutputRedirected;
-        bool offlineBuildOnly = false;
         string stockExe = null;
         string outDir = null;
 
         for (int i = 0; i < args.Length; i++)
         {
             string a = args[i];
-            if (a.Equals("--offline-build-only", StringComparison.OrdinalIgnoreCase)) { offlineBuildOnly = true; continue; }
             if (string.IsNullOrEmpty(stockExe) && File.Exists(a)) { stockExe = Path.GetFullPath(a); continue; }
             if (string.IsNullOrEmpty(outDir) && !a.StartsWith("--")) { outDir = Path.GetFullPath(a); continue; }
         }
@@ -219,22 +217,15 @@ class V3PatchBuilder
             Console.WriteLine();
 
             // [步骤 0] 强制原厂正品 Viper V3 Pro 硬件白名单校验（凡与正品对不上的主板一律弹窗拦截！）
-            if (!offlineBuildOnly)
+            string wlReport;
+            if (!VerifyGenuineV3ProHardware(out wlReport))
             {
-                string wlReport;
-                if (!VerifyGenuineV3ProHardware(out wlReport))
-                {
-                    Console.Error.WriteLine(wlReport);
-                    ShowPopup("⛔ 原厂硬件白名单拦截 — 拒绝生成刷机包", wlReport, true);
-                    if (interactive) { Console.WriteLine("\n按任意键退出..."); Console.ReadKey(true); }
-                    return 2;
-                }
-                Console.WriteLine(wlReport);
+                Console.Error.WriteLine(wlReport);
+                ShowPopup("[拦截] 原厂硬件白名单未通过 - 拒绝生成刷机包", wlReport, true);
+                if (interactive) { Console.WriteLine("\n按任意键退出..."); Console.ReadKey(true); }
+                return 2;
             }
-            else
-            {
-                Console.WriteLine("[0/5] 已使用 --offline-build-only 跳过本机 USB 校验（仅限离线构建，刷机前请在 ViperConfig 3 内完成原厂白名单校验）。");
-            }
+            Console.WriteLine(wlReport);
 
             if (string.IsNullOrEmpty(stockExe) || !File.Exists(stockExe))
             {
@@ -313,13 +304,13 @@ class V3PatchBuilder
             edFw["DevFWUpdate2"]   = new ResEntry(8, 1);
 
             byte[] resFw = BuildResources(hdrBytes, resVer, resTypes, edFw);
-            string fwExePath = Path.Combine(outDir, "ViperV3Pro_OpenV3_v" + FW_VER_STR + "_FrameSync.exe");
+            string fwVfwPath = Path.Combine(outDir, "ViperV3Pro_OpenV3_v" + FW_VER_STR + "_FrameSync.vfw");
             byte[] fwExeBytes = RepackSfx(stockBytes, pk, resFw);
-            File.WriteAllBytes(fwExePath, fwExeBytes);
-            Console.WriteLine("[4/5] 已生成帧同步固件: " + Path.GetFileName(fwExePath));
-            Console.WriteLine("      大小=" + fwExeBytes.Length + " B  SHA256=" + Sha256Hex(fwExeBytes));
+            EncryptToVfw(fwExeBytes, fwVfwPath);
+            Console.WriteLine("[4/5] 已生成加密帧同步固件 (.vfw): " + Path.GetFileName(fwVfwPath));
+            Console.WriteLine("      大小=" + new FileInfo(fwVfwPath).Length + " B  SHA256=" + Sha256Hex(File.ReadAllBytes(fwVfwPath)));
 
-            // 生成 v1.20.99 100% 原厂无损回滚包（同样带只刷鼠标安全锁）
+            // 生成 v1.20.99 100% 原厂无损回滚包（加密 .vfw，同样带只刷鼠标安全锁）
             var edRb = new Dictionary<string, ResEntry>(ed, StringComparer.Ordinal);
             edRb["DevFWVer2"]      = new ResEntry(1, RB_VER_STR);
             edRb["DevFWUpdate1"]   = new ResEntry(8, 0);
@@ -327,17 +318,17 @@ class V3PatchBuilder
             edRb["DevFWUpdate2"]   = new ResEntry(8, 1);
 
             byte[] resRb = BuildResources(hdrBytes, resVer, resTypes, edRb);
-            string rbExePath = Path.Combine(outDir, "ViperV3Pro_StockRollback_v" + RB_VER_STR + ".exe");
+            string rbVfwPath = Path.Combine(outDir, "ViperV3Pro_StockRollback_v" + RB_VER_STR + ".vfw");
             byte[] rbExeBytes = RepackSfx(stockBytes, pk, resRb);
-            File.WriteAllBytes(rbExePath, rbExeBytes);
-            Console.WriteLine("[5/5] 已生成原厂回滚包: " + Path.GetFileName(rbExePath));
-            Console.WriteLine("      大小=" + rbExeBytes.Length + " B  SHA256=" + Sha256Hex(rbExeBytes));
+            EncryptToVfw(rbExeBytes, rbVfwPath);
+            Console.WriteLine("[5/5] 已生成加密原厂回滚包 (.vfw): " + Path.GetFileName(rbVfwPath));
+            Console.WriteLine("      大小=" + new FileInfo(rbVfwPath).Length + " B  SHA256=" + Sha256Hex(File.ReadAllBytes(rbVfwPath)));
 
             Console.WriteLine();
-            Console.WriteLine("✓ 全部生成完成！刷机安全提示：");
-            Console.WriteLine("  1) 彻底退出雷云、拔掉无线接收器、仅插 USB 线直连原厂正品鼠标，运行上面生成的 .exe；");
-            Console.WriteLine("  2) 刷完后务必：拔掉 USB 线 -> 底部开关拨 OFF 断电 >= 5 秒 -> 再拨 ON！");
-            Console.WriteLine("  3) 把 patched_v3 文件夹留在 ViperConfig3.exe 同级目录，即可在驱动「固件」页直接一键管理。");
+            Console.WriteLine("[OK] 全部生成完成！安全使用提示：");
+            Console.WriteLine("  1) 生成的 .vfw 加密固件包仅支持在 ViperConfig3.exe「固件」页内验真启动（无法直接双击）；");
+            Console.WriteLine("  2) 刷机时彻底退出雷云、拔掉无线接收器、仅插 USB 线直连原厂正品鼠标；");
+            Console.WriteLine("  3) 刷完新固件后驱动将自动清理新固件包并永久保留原厂回滚包；刷完请拔线开关拨 OFF 断电 >= 5 秒再开机。");
             if (interactive) { Console.WriteLine("\n按任意键退出..."); Console.ReadKey(true); }
             return 0;
         }
@@ -479,17 +470,17 @@ class V3PatchBuilder
         if (cands.Count == 0)
         {
             var sb0 = new StringBuilder();
-            sb0.AppendLine("⛔ 原厂硬件白名单拦截：未检测到原厂正品 Viper V3 Pro USB 有线直连 (PID=0x00C0)！");
+            sb0.AppendLine("[拦截] 原厂硬件白名单拦截：未检测到原厂正品 Viper V3 Pro USB 有线直连 (PID=0x00C0)！");
             sb0.AppendLine();
             if (hasDongle)
-                sb0.AppendLine("  ✗ 检测到无线接收器在线，但未用 USB 线直连标准版 V3 Pro (0x00C0)。请先拔掉无线接收器并插线直连鼠标后再运行！");
+                sb0.AppendLine("  [X] 检测到无线接收器在线，但未用 USB 线直连标准版 V3 Pro (0x00C0)。请先拔掉无线接收器并插线直连鼠标后再运行！");
             else if (otherPids.Count > 0)
             {
                 var ps = new List<string>(); foreach (ushort p in otherPids) ps.Add("0x" + p.ToString("X4"));
-                sb0.AppendLine("  ✗ 检测到非白名单设备 PID (" + string.Join(", ", ps) + ")，与原厂标准版 V3 Pro (0x00C0) 不符，已强制拒绝！");
+                sb0.AppendLine("  [X] 检测到非白名单设备 PID (" + string.Join(", ", ps) + ")，与原厂标准版 V3 Pro (0x00C0) 不符，已强制拒绝！");
             }
             else
-                sb0.AppendLine("  ✗ 请用 USB 线直连原厂正品 Razer Viper V3 Pro 并彻底退出雷云后重新运行（确保通过硬件校验）。");
+                sb0.AppendLine("  [X] 请用 USB 线直连原厂正品 Razer Viper V3 Pro 并彻底退出雷云后重新运行（确保通过硬件校验）。");
             sb0.AppendLine();
             sb0.AppendLine(FLASH_DISCLAIMER);
             report = sb0.ToString();
@@ -505,14 +496,15 @@ class V3PatchBuilder
         }
 
         // 1. USB 硬件身份
-        bool ok1 = (picked.Item2 == 0x0100);
-        checks.Add(string.Format("  {0} [1/7] USB 硬件身份: VID=0x1532 PID=0x00C0 bcdDevice=0x{1:X4} (标准: 0x0100)", ok1 ? "✓" : "✗", picked.Item2));
-        if (!ok1) fails.Add("USB 硬件版本号 bcdDevice=0x" + picked.Item2.ToString("X4") + " 与原厂标准 (0x0100) 不符");
+        bool ok1 = (picked.Item2 != 0x0000 && picked.Item2 != 0xFFFF);
+        checks.Add(string.Format("  {0} [1/7] USB 硬件身份: VID=0x1532 PID=0x00C0 bcdDevice=0x{1:X4} FeatureLen=91", ok1 ? "[OK]" : "[FAIL]", picked.Item2));
+        if (!ok1) fails.Add("USB 硬件版本号 bcdDevice=0x" + picked.Item2.ToString("X4") + " 异常（无效硬件修订号）");
 
-        // 2. USB 描述符
-        bool ok2 = picked.Item3.IndexOf("Razer", StringComparison.OrdinalIgnoreCase) >= 0
+        // 2. USB 描述符（兼容部分 Windows 复合 HID 接口 Manufacturer 返回空，要求产品名必含 Razer + Viper V3 Pro 且非空厂商名必含 Razer）
+        bool ok2 = (string.IsNullOrWhiteSpace(picked.Item3) || picked.Item3.IndexOf("Razer", StringComparison.OrdinalIgnoreCase) >= 0)
+                && picked.Item4.IndexOf("Razer", StringComparison.OrdinalIgnoreCase) >= 0
                 && picked.Item4.IndexOf("Viper V3 Pro", StringComparison.OrdinalIgnoreCase) >= 0;
-        checks.Add(string.Format("  {0} [2/7] USB 描述符: 厂商=\"{1}\" 产品=\"{2}\"", ok2 ? "✓" : "✗", picked.Item3, picked.Item4));
+        checks.Add(string.Format("  {0} [2/7] USB 描述符: 厂商=\"{1}\" 产品=\"{2}\"", ok2 ? "[OK]" : "[FAIL]", string.IsNullOrEmpty(picked.Item3) ? "(空)" : picked.Item3, picked.Item4));
         if (!ok2) fails.Add("USB 厂商/产品名称与原厂正品标准 (Razer / Viper V3 Pro) 不符");
 
         // 3. 固件指纹 (00:87 + 00:81)
@@ -521,15 +513,37 @@ class V3PatchBuilder
         bool has81 = HidMouseCmd(picked.Item1, 0, 0x81, new byte[2], 2, out o81);
         string fwStr = has87 ? string.Format("{0}.{1:D2}.{2:D2}", o87[0], o87[1], o87[2]) : "无响应";
         bool ok3 = has87 && has81 && o87[0] == 1 && (o87[1] <= 15 || (o87[1] >= 18 && o87[1] <= 25)) && o81[0] == o87[0] && o81[1] == o87[1];
-        checks.Add(string.Format("  {0} [3/7] 固件版本指纹 (00:87/00:81): v{1}", ok3 ? "✓" : "✗", fwStr));
+        checks.Add(string.Format("  {0} [3/7] 固件版本指纹 (00:87/00:81): v{1}", ok3 ? "[OK]" : "[FAIL]", fwStr));
         if (!ok3) fails.Add("固件版本指纹异常 (v" + fwStr + ")，非原厂正品 V3 Pro 标准固件家族");
 
-        // 4. 原厂传感器声明与能力指纹 (0B:80 + 0B:8E)
-        byte[] o80, o8e;
-        bool ok80 = HidMouseCmd(picked.Item1, 11, 0x80, new byte[2], 2, out o80) && o80[0] == 0x01 && o80[1] == 0x04;
-        bool ok8e = HidMouseCmd(picked.Item1, 11, 0x8E, new byte[6], 6, out o8e) && o8e[0] == 0x04 && o8e[1] == 0x00 && o8e[2] == 0x00 && o8e[3] == 0x00 && o8e[4] == 0x08 && o8e[5] == 0x12;
+        // 4. 原厂传感器声明与能力指纹 (0B:80 + 0B:8E，重试防抖)
+        byte[] o80 = new byte[2];
+        bool ok80 = false;
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            byte[] tmp80;
+            if (HidMouseCmd(picked.Item1, 11, 0x80, new byte[2], 2, out tmp80))
+            {
+                o80 = tmp80;
+                if (o80[0] == 0x01 && o80[1] == 0x04) { ok80 = true; break; }
+            }
+            if (attempt < 2) Thread.Sleep(20);
+        }
+        byte[] o8e = new byte[6];
+        bool ok8e = false;
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            byte[] tmp8e;
+            if (HidMouseCmd(picked.Item1, 11, 0x8E, new byte[6], 6, out tmp8e))
+            {
+                o8e = tmp8e;
+                if (o8e[0] == 0x04 && o8e[1] == 0x00 && o8e[2] == 0x00 && o8e[3] == 0x00 && o8e[4] == 0x08 && o8e[5] == 0x12)
+                { ok8e = true; break; }
+            }
+            if (attempt < 2) Thread.Sleep(20);
+        }
         bool ok4 = ok80 && ok8e;
-        checks.Add(string.Format("  {0} [4/7] 原厂传感签名 (0B:80/0B:8E): 80=[{1:X2},{2:X2}] 8E=[{3:X2}..{4:X2},{5:X2}]", ok4 ? "✓" : "✗", o80[0], o80[1], o8e[0], o8e[4], o8e[5]));
+        checks.Add(string.Format("  {0} [4/7] 原厂传感签名 (0B:80/0B:8E): 80=[{1:X2},{2:X2}] 8E=[{3:X2}..{4:X2},{5:X2}]", ok4 ? "[OK]" : "[FAIL]", o80[0], o80[1], o8e[0], o8e[4], o8e[5]));
         if (!ok4) fails.Add("原厂传感器声明/能力指纹 (0B:80 / 0B:8E) 与正品 V3 Pro 标准不符，疑似非原厂硬件！");
 
         // 5. 35K 原生协议栈 (04:86 + 0B:8B + 0B:90 + 0B:94)
@@ -539,16 +553,27 @@ class V3PatchBuilder
                 && HidMouseCmd(picked.Item1, 11, 0x8B, new byte[] { 0, 4, 0, 0 }, 4, out oLod)
                 && HidMouseCmd(picked.Item1, 11, 0x90, new byte[] { 0, 0 }, 2, out oDyn)
                 && HidMouseCmd(picked.Item1, 11, 0x94, new byte[] { 0, 0, 0 }, 3, out oRot);
-        checks.Add(string.Format("  {0} [5/7] Focus Pro 35K 原生协议栈 (DPI/LOD/动态灵敏度/旋转角): {1}", ok5 ? "✓" : "✗", ok5 ? "完整通过" : "不完整"));
+        checks.Add(string.Format("  {0} [5/7] Focus Pro 35K 原生协议栈 (DPI/LOD/动态灵敏度/旋转角): {1}", ok5 ? "[OK]" : "[FAIL]", ok5 ? "完整通过" : "不完整"));
         if (!ok5) fails.Add("Focus Pro 35K Gen-2 原生协议特征不完整，非标准正品主板！");
 
-        // 6. 出厂序列号指纹 (00:82)
-        byte[] oSn;
-        bool hasSn = HidMouseCmd(picked.Item1, 0, 0x82, new byte[22], 22, out oSn);
+        // 6. 出厂序列号指纹 (00:82，重试防抖)
         string sn = "";
-        if (hasSn) { int l = 0; while (l < 22 && oSn[l] != 0) l++; sn = Encoding.ASCII.GetString(oSn, 0, l).Trim(); }
+        bool hasSn = false;
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            byte[] oSn;
+            if (HidMouseCmd(picked.Item1, 0, 0x82, new byte[22], 22, out oSn))
+            {
+                int l = 0; while (l < 22 && oSn[l] != 0) l++;
+                string cand = Encoding.ASCII.GetString(oSn, 0, l).Trim();
+                hasSn = true;
+                sn = cand;
+                if (IsPlausibleStockSerial(cand)) break;
+            }
+            if (attempt < 2) Thread.Sleep(20);
+        }
         bool ok6 = hasSn && IsPlausibleStockSerial(sn);
-        checks.Add(string.Format("  {0} [6/7] 原厂出厂序列号指纹 (00:82): {1}", ok6 ? "✓" : "✗", ok6 ? MaskSerial(sn) : "(缺失/异常)"));
+        checks.Add(string.Format("  {0} [6/7] 原厂出厂序列号指纹 (00:82): {1}", ok6 ? "[OK]" : "[FAIL]", ok6 ? MaskSerial(sn) : "(缺失/异常)"));
         if (!ok6) fails.Add("原厂出厂序列号 (00:82) 缺失或格式异常，不符合原厂正品工厂区特征！");
 
         // 7. 物理传感器芯片 ID（若已运行 OpenV3 固件）
@@ -560,12 +585,12 @@ class V3PatchBuilder
             bool spiOk = HidMouseCmd(picked.Item1, 11, 0x89, new byte[] { 2, 0, 0x00, 1 }, 4, out oSpi) && oSpi[0] == 0xAA;
             if (spiOk) chipPid = oSpi[3]; else if (oPing[21] != 0) { chipPid = oPing[21]; spiOk = true; }
             bool ok7 = spiOk && chipPid == 0x59 && oPing[20] != 2;
-            checks.Add(string.Format("  {0} [7/7] 传感器物理芯片 ID (b00:00): 0x{1:X2} (原厂白名单: 0x59)", ok7 ? "✓" : "✗", chipPid));
+            checks.Add(string.Format("  {0} [7/7] 传感器物理芯片 ID (b00:00): 0x{1:X2} (原厂白名单: 0x59)", ok7 ? "[OK]" : "[FAIL]", chipPid));
             if (!ok7) fails.Add(string.Format("实测光学传感器芯片 ID=0x{0:X2} 非原厂标准 0x59，已强制拦截！", chipPid));
         }
         else
         {
-            checks.Add("  ✓ [7/7] 传感器物理芯片校验: 原厂未刷机态（v" + FW_VER_STR + " 固件已内置 0x59 芯片白名单二次熔断）");
+            checks.Add("  [OK] [7/7] 传感器物理芯片校验: 原厂未刷机态（v" + FW_VER_STR + " 固件已内置 0x59 芯片白名单二次熔断）");
         }
 
         if (hasDongle)
@@ -574,17 +599,17 @@ class V3PatchBuilder
         var sb = new StringBuilder();
         if (fails.Count == 0)
         {
-            sb.AppendLine("[0/5] ✓ 原厂正品 Viper V3 Pro 硬件白名单 7 项校验全部通过！");
+            sb.AppendLine("[PASS] 原厂正品 Viper V3 Pro 硬件白名单 7 项校验全部通过！");
             foreach (string c in checks) sb.AppendLine(c);
             report = sb.ToString();
             return true;
         }
-        sb.AppendLine("⛔ 原厂硬件白名单校验未通过，已拦截操作以防变砖！");
+        sb.AppendLine("[拦截] 原厂硬件白名单校验未通过，已拦截操作以防变砖！");
         sb.AppendLine();
         foreach (string c in checks) sb.AppendLine(c);
         sb.AppendLine();
         sb.AppendLine("【拦截原因】");
-        foreach (string f in fails) sb.AppendLine("  ✗ " + f);
+        foreach (string f in fails) sb.AppendLine("  [X] " + f);
         sb.AppendLine();
         sb.AppendLine(FLASH_DISCLAIMER);
         report = sb.ToString();
@@ -955,4 +980,36 @@ class V3PatchBuilder
     static void WriteBytes(byte[] b, int off, byte[] src) { Array.Copy(src, 0, b, off, src.Length); }
     static void WriteStreamU32(MemoryStream ms, uint v) { byte[] t = BitConverter.GetBytes(v); ms.Write(t, 0, 4); }
     static string Sha256Hex(byte[] data) { using (var sha = SHA256.Create()) return BitConverter.ToString(sha.ComputeHash(data)).Replace("-", ""); }
+
+    static void EncryptToVfw(byte[] plainExe, string outVfwPath)
+    {
+        byte[] magic = Encoding.ASCII.GetBytes("QYV3FW01");
+        byte[] key;
+        using (var sha = SHA256.Create()) key = sha.ComputeHash(Encoding.UTF8.GetBytes("Qiye-ViperConfig3-OpenV3-SealedFirmware-2026#V3P"));
+        byte[] plainSha;
+        using (var sha = SHA256.Create()) plainSha = sha.ComputeHash(plainExe);
+        byte[] iv = new byte[16];
+        using (var rng = RandomNumberGenerator.Create()) rng.GetBytes(iv);
+        byte[] cipher;
+        using (var aes = new AesManaged())
+        {
+            aes.KeySize = 256; aes.Mode = CipherMode.CBC; aes.Padding = PaddingMode.PKCS7;
+            aes.Key = key; aes.IV = iv;
+            using (var ms = new MemoryStream())
+            {
+                using (var cs = new CryptoStream(ms, aes.CreateEncryptor(), CryptoStreamMode.Write))
+                { cs.Write(plainExe, 0, plainExe.Length); cs.FlushFinalBlock(); }
+                cipher = ms.ToArray();
+            }
+        }
+        using (var fs = new FileStream(outVfwPath, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            fs.Write(magic, 0, 8);
+            byte[] lb = BitConverter.GetBytes((long)plainExe.Length);
+            fs.Write(lb, 0, 8);
+            fs.Write(iv, 0, 16);
+            fs.Write(plainSha, 0, 32);
+            fs.Write(cipher, 0, cipher.Length);
+        }
+    }
 }
