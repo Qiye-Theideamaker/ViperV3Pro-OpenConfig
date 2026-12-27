@@ -1,6 +1,7 @@
 /* ============================================================================
- * OpenV3 v1.20.00 — Razer Viper V3 Pro 全自研非阻塞硬件帧同步 + Flash 持久化固件
+ * OpenV3 v1.20.01 — Razer Viper V3 Pro 全自研非阻塞硬件帧同步 + Flash 持久化固件
  * 基线：Razer 官方原厂 v1.14.00_r2（100% 独立自研，零第三方代码）
+ * 新增：原厂标准光学传感器芯片 ID 白名单硬熔断（仅放行 Focus Pro 35K Gen-2 PID=0x59）
  *
  * 军工级底层安全设计（继承 v1.19.02 实测 0 卡顿 0 掉帧底座 + 零冲突硬件帧同步）：
  *   1. mode2_hook 严格模式变更门控（主循环平时 0 次 SPI、0 微秒开销）；
@@ -121,8 +122,8 @@ typedef struct {
     uint8_t  idle_cnt;       /* 连续无新边沿计数 */
     uint8_t  cooldown;       /* 写 07:42 节流冷却拍数 */
     uint8_t  lock_streak;    /* 连续命中锁定带次数 */
-    uint8_t  rsv0;
-    uint8_t  rsv1;
+    uint8_t  hw_verified;    /* 硬件白名单认证态: 0=未检, 1=原厂0x59通过, 2=非原厂熔断 */
+    uint8_t  sensor_pid;     /* 实测传感器 Bank 0 reg 0x00 芯片 ID */
     int32_t  acc;            /* 相位积分器 */
     uint32_t last_t_edge;    /* 上一次 CC[4] 硬件边沿时间戳 */
     uint32_t adj_cnt;        /* 累计闭环调节次数 */
@@ -292,6 +293,29 @@ static void locked_mod_bit(uint8_t bank, uint8_t reg, uint8_t mask, int set_bit)
     locked_spi_write(reg, v);
 }
 
+/* 原厂正品光学传感器芯片 ID 白名单硬熔断（必须在已持有 spi_lock_acquire 时调用）
+ * 仅放行 Razer Viper V3 Pro 标准 Focus Pro 35K Gen-2 (Bank 0 reg 0x00 == 0x59)。
+ * 非原厂/替换传感器一律熔断拦截，零写入私有 Bank 寄存器，彻底避免异常搬板锁死变砖。 */
+static int locked_verify_genuine_sensor(volatile v3_state_t *st) {
+    if (st->hw_verified == 1U) return 1;
+    locked_spi_write(0x7FU, 0x00U);
+    uint8_t pid = locked_spi_read(0x00U);
+    st->sensor_pid = pid;
+    if (pid == 0x59U) {
+        st->hw_verified = 1U;
+        return 1;
+    }
+    FN_DELAY_US(50U);
+    pid = locked_spi_read(0x00U);
+    st->sensor_pid = pid;
+    if (pid == 0x59U) {
+        st->hw_verified = 1U;
+        return 1;
+    }
+    st->hw_verified = 2U;
+    return 0;
+}
+
 /* ============================================================================
  * 中断上下文专用：纯硬件非阻塞 SPIM3 寄存器极速轮询写 07:42（零 SPIM3_IRQ 依赖！）
  * 每次仅在需要微调 ±1 时触发（带 16 拍冷却限流），平时 99%+ 拍数 0 次调用！
@@ -428,7 +452,6 @@ static void fs_pll_step(volatile v3_state_t *st, uint32_t t_burst, uint32_t t_ed
         /* 踢相 1 拍立即无条件归位 p_nom 刹车，再静默冷却 24 拍观测稳态！ */
         if (fs_write_0742_nonblock(st->p_nom)) {
             st->cur_p    = st->p_nom;
-            st->rsv0     = 0U;
             st->cooldown = 24U;
             st->acc      = 0;
             st->adj_cnt++;
@@ -462,7 +485,6 @@ static void fs_pll_step(volatile v3_state_t *st, uint32_t t_burst, uint32_t t_ed
     if (want_p != st->p_nom) {
         if (fs_write_0742_nonblock(want_p)) {
             st->cur_p    = want_p;
-            st->rsv0     = 0U;
             st->acc      = 0;
             st->adj_cnt++;
         }
@@ -509,6 +531,14 @@ static void apply_persistent_cfg(void) {
 
     FN_WDT_FEED();
     if (!spi_lock_acquire()) return;
+
+    /* 硬件白名单熔断：写入任何私有传感寄存器前必须验证原厂标准芯片 ID (0x59) */
+    if (!locked_verify_genuine_sensor(st)) {
+        spi_lock_release();
+        st->fs_enabled = 0U;
+        fs_hw_disarm(st);
+        return;
+    }
 
     locked_unlock(1);
 
@@ -625,7 +655,7 @@ void burst_hook(void) {
     FN_MOTION_BURST_ORIG();
 
     volatile v3_state_t *st = (volatile v3_state_t *)V3_STATE_RAM_ADDR;
-    if (st->magic != V3_STATE_MAGIC || st->fs_enabled == 0U) return;
+    if (st->magic != V3_STATE_MAGIC || st->fs_enabled == 0U || st->hw_verified != 1U) return;
 
     uint8_t link = *RAM_LINK_MODE;
     uint8_t mode = *RAM_MODE_CUR;
@@ -656,17 +686,23 @@ void class0b_hook(void) {
     FN_WDT_FEED();
     uint8_t op = pkt[8];
 
-    /* op=0: Ping + 运行态 + FlashValid + applyCnt + lockTO */
+    /* op=0: Ping + 运行态 + FlashValid + applyCnt + lockTO + 原厂硬件白名单认证状态 */
     if (op == 0U) {
         volatile v3_state_t *st = get_state();
+        if (st->hw_verified == 0U && *RAM_MODE_CUR >= 2U) {
+            if (spi_lock_acquire()) {
+                locked_verify_genuine_sensor(st);
+                spi_lock_release();
+            }
+        }
         pkt[8]  = 'Q';
         pkt[9]  = 'Y';
         pkt[10] = '3';
         pkt[11] = 'P';
-        pkt[12] = 3U;    /* ProtoVer = 3 (含硬件闭环帧同步 + Flash 持久化) */
-        pkt[13] = 1U;    /* v1.20.00 */
+        pkt[12] = 3U;    /* ProtoVer = 3 (含硬件闭环帧同步 + Flash 持久化 + 原厂硬件白名单熔断) */
+        pkt[13] = 1U;    /* v1.20.01 */
         pkt[14] = 20U;
-        pkt[15] = 0U;
+        pkt[15] = 1U;
         pkt[16] = *RAM_MODE_CUR;
         pkt[17] = *RAM_LINK_MODE;
         pkt[18] = *RAM_POLL_CODE;
@@ -679,14 +715,22 @@ void class0b_hook(void) {
         pkt[25] = (uint8_t)(st->apply_count & 0xFFU);
         pkt[26] = (uint8_t)((st->apply_count >> 8) & 0xFFU);
         pkt[27] = st->lock_timeouts;
+        pkt[28] = st->hw_verified;
+        pkt[29] = st->sensor_pid;
         return;
     }
 
-    /* op=1: 单寄存器写 + 回读 */
+    /* op=1: 单寄存器写 + 回读（非原厂芯片白名单熔断拒写） */
     if (op == 1U) {
+        volatile v3_state_t *st = get_state();
         uint8_t bank = pkt[9], reg = pkt[10], val = pkt[11], unlock = pkt[12];
         if (bank == 0x06U && reg == 0x62U && val == 0x00U) { pkt[0] = 5U; return; } /* 禁写 06:62=00 */
         if (!spi_lock_acquire()) { pkt[0] = 3U; pkt[8] = 0xBBU; return; }
+        if (!locked_verify_genuine_sensor(st)) {
+            spi_lock_release();
+            pkt[0] = 5U; pkt[8] = 0xEEU; pkt[9] = st->sensor_pid;
+            return;
+        }
         locked_unlock(unlock != 0U);
         locked_spi_write(0x7FU, bank);
         locked_spi_write(reg, val);
@@ -739,9 +783,19 @@ void class0b_hook(void) {
         return;
     }
 
-    /* op=5: 写入 16B Flash 持久化槽 + 立刻重刷原厂基线并重放新配置 */
+    /* op=5: 写入 16B Flash 持久化槽 + 立刻重刷原厂基线并重放新配置（非原厂芯片白名单拒写） */
     if (op == 5U) {
         if (!validate_cfg(&pkt[9])) { pkt[0] = 5U; return; }
+
+        volatile v3_state_t *st = get_state();
+        if (spi_lock_acquire()) {
+            int ok_hw = locked_verify_genuine_sensor(st);
+            spi_lock_release();
+            if (!ok_hw) {
+                pkt[0] = 5U; pkt[8] = 0xEEU; pkt[9] = st->sensor_pid;
+                return;
+            }
+        }
 
         uint32_t words[4];
         for (uint32_t w = 0; w < 4U; w++) {
@@ -753,7 +807,6 @@ void class0b_hook(void) {
         }
 
         /* 擦写 Flash 前先暂时解武装硬件帧同步，防止 Flash 暂停期间误触发调节 */
-        volatile v3_state_t *st = get_state();
         st->fs_enabled = 0U;
         fs_hw_disarm(st);
 

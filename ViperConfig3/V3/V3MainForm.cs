@@ -885,6 +885,12 @@ namespace OpenMouseHub.V3
                 _lblFlashStateBig.ForeColor = UiTheme.Warn;
                 return;
             }
+            if (!_previewMode && t.HwVerified == 2)
+            {
+                _lblFlashStateBig.Text = string.Format(L("⛔ 固件硬件白名单拦截：传感器芯片 ID=0x{0:X2} 非原厂标准 (0x59)，已自动熔断保护", "⛔ HW Whitelist Fuse: Sensor ID 0x{0:X2} != 0x59 (Protection active)"), t.PingSensorPid);
+                _lblFlashStateBig.ForeColor = UiTheme.Err;
+                return;
+            }
             if (!_previewMode && !t.FrameSyncSupported)
             {
                 _lblFlashStateBig.Text = L("当前为 v1.19.x 固件（仅 Flash 持久化，刷入 v1.20.00 解锁硬件帧同步）", "v1.19.x FW — flash v1.20.00 to unlock Hardware Frame Sync");
@@ -1095,18 +1101,87 @@ namespace OpenMouseHub.V3
             _lblFwSha.Text = rel.FileExists ? L("✓ 本地文件就绪", "✓ Local ready") : L("⚠ 本地未放置", "⚠ Missing");
             _lblFwSha.ForeColor = rel.FileExists ? UiTheme.Accent : UiTheme.Warn;
         }
+        void RunHardwareWhitelistCheckInteractive()
+        {
+            if (_previewMode)
+            {
+                MessageBox.Show(this, L("离线预览模式下无法访问真实 USB 硬件。\n\n", "Preview mode cannot probe live USB hardware.\n\n") + (_zh ? ViperTransport.FLASH_DISCLAIMER_ZH : ViperTransport.FLASH_DISCLAIMER_EN), L("原厂硬件白名单校验", "Hardware Whitelist"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            RunBgIo(L("正在执行原厂正品 Viper V3 Pro 硬件白名单 7 项特征校验...", "Running 7-point genuine hardware whitelist check..."),
+                () => ViperTransport.VerifyGenuineHardwareForFlashing(_zh),
+                (res) => {
+                    var wl = res as V3HardwareWhitelistResult;
+                    if (wl == null) return;
+                    SetStatus(wl.Headline, wl.Passed ? UiTheme.Accent : UiTheme.Err);
+                    MessageBox.Show(this, wl.BuildReportText(_zh),
+                        wl.Passed ? L("原厂硬件白名单校验通过", "Hardware Whitelist Passed") : L("原厂硬件白名单拦截警告", "Hardware Whitelist Blocked"),
+                        MessageBoxButtons.OK, wl.Passed ? MessageBoxIcon.Information : MessageBoxIcon.Error);
+                });
+        }
+
         void RunSelectedFirmwareUpdate()
         {
             var rel = _cmbReleases.SelectedItem as FirmwareRelease; if (_previewMode || rel == null) return;
-            if (MessageBox.Show(string.Format(L("确认启动 {0}？\n\n请用 USB 有线直连鼠标（本更新器已内置 DevFWUpdate1=0 安全锁，只刷鼠标绝不动接收器）。刷完后拔线把底部开关拨 OFF 等 5 秒再开！", "Launch {0}? Connect USB cable (dongle-safe locked). Power-cycle mouse 5s after flash!"), rel.Title), L("确认刷写", "Confirm Flash"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
-            string err; if (FirmwareManager.LaunchUpdaterElevated(rel, out err)) SetStatus(L("✓ 已启动更新器，刷完断电重启后点刷新。", "✓ Updater launched."), UiTheme.Accent); else SetStatus("✗ " + err, UiTheme.Err);
+            RunBgIo(L("刷机前强制执行原厂正品硬件白名单校验...", "Verifying genuine V3 Pro hardware whitelist before flashing..."),
+                () => ViperTransport.VerifyGenuineHardwareForFlashing(_zh),
+                (res) => {
+                    var wl = res as V3HardwareWhitelistResult;
+                    if (wl == null || !wl.Passed)
+                    {
+                        SetStatus(L("⛔ 原厂硬件白名单校验未通过，已拒绝启动刷机！", "⛔ Hardware whitelist failed — flashing blocked!"), UiTheme.Err);
+                        MessageBox.Show(this,
+                            wl != null ? wl.BuildReportText(_zh) : L("原厂硬件特征校验失败，已拒绝启动刷机。", "Hardware verification failed."),
+                            L("⛔ 原厂硬件白名单拦截（拒绝刷入）", "⛔ Hardware Whitelist Blocked"),
+                            MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        return;
+                    }
+                    if (wl.HasWirelessDonglePlugged)
+                    {
+                        SetStatus(L("⛔ 检测到无线接收器仍插在电脑上，请先拔掉接收器后再启动刷机！", "⛔ Unplug wireless dongle before flashing!"), UiTheme.Err);
+                        MessageBox.Show(this,
+                            L("安全红线拦截：检测到 8K 无线接收器仍插在电脑上！\n\n请先彻底拔掉无线接收器，仅保留鼠标 USB 有线直连 (0x00C0)，再点击启动更新器。", "Safety Block: Wireless dongle is still plugged in! Unplug it first and keep only USB cable (0x00C0) connected."),
+                            L("请先拔掉无线接收器", "Unplug Wireless Dongle"),
+                            MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return;
+                    }
+                    string confirmMsg = string.Format(
+                        L("✓ 原厂正品硬件白名单 7 项校验全部通过（固件 v{1} · 序列号 {2}）！\n\n确认启动 {0}？\n\n{3}\n\n提示：刷完后请拔线将鼠标底部开关拨 OFF 断电 ≥ 5 秒再开机。",
+                          "✓ Genuine V3 Pro hardware whitelist passed (FW v{1} · SN {2})!\n\nLaunch {0}?\n\n{3}\n\nPower-cycle mouse (OFF >= 5s) after flashing."),
+                        rel.Title, wl.DetectedFw, wl.DetectedSerialMasked, _zh ? ViperTransport.FLASH_DISCLAIMER_ZH : ViperTransport.FLASH_DISCLAIMER_EN);
+                    if (MessageBox.Show(this, confirmMsg, L("确认刷写", "Confirm Flash"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+                    string err;
+                    if (FirmwareManager.LaunchUpdaterElevated(rel, out err)) SetStatus(L("✓ 已启动更新器，刷完断电重启后点刷新。", "✓ Updater launched."), UiTheme.Accent);
+                    else SetStatus("✗ " + err, UiTheme.Err);
+                });
         }
         void RunRollbackToStock()
         {
-            if (_previewMode || _manifest == null || _manifest.Rollback == null || !_manifest.Rollback.FileExists) { SetStatus(L("本地 patched_v3\\ 未找到 v1.19.99 原厂回滚包。", "Stock rollback not found."), UiTheme.Warn); return; }
-            if (MessageBox.Show(L("确认一键回滚至 100% 雷蛇原厂 v1.14.00 固件？\n\n将先清空 Flash 0x098000 持久槽，再启动原厂回滚包（仅刷鼠标，不动接收器）。", "Rollback to 100% stock v1.14.00?"), L("一键回滚原厂", "Stock Rollback"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
-            if (_snap.Connected && _snap.HookActive) try { _transport.ClearPersistAndRestoreStock(); } catch { }
-            string err; if (FirmwareManager.LaunchUpdaterElevated(_manifest.Rollback, out err)) SetStatus(L("✓ 已启动原厂 v1.14.00 回滚包。", "✓ Stock rollback launched."), UiTheme.Warn); else SetStatus("✗ " + err, UiTheme.Err);
+            if (_previewMode || _manifest == null || _manifest.Rollback == null || !_manifest.Rollback.FileExists) { SetStatus(L("本地 patched_v3\\ 未找到 v1.20.99 原厂回滚包。", "Stock rollback not found."), UiTheme.Warn); return; }
+            RunBgIo(L("回滚前强制执行原厂正品硬件白名单校验...", "Verifying genuine V3 Pro hardware whitelist before rollback..."),
+                () => ViperTransport.VerifyGenuineHardwareForFlashing(_zh),
+                (res) => {
+                    var wl = res as V3HardwareWhitelistResult;
+                    if (wl == null || !wl.Passed)
+                    {
+                        SetStatus(L("⛔ 原厂硬件白名单校验未通过，已拒绝启动回滚包！", "⛔ Hardware whitelist failed — rollback blocked!"), UiTheme.Err);
+                        MessageBox.Show(this,
+                            wl != null ? wl.BuildReportText(_zh) : L("原厂硬件特征校验失败，已拒绝启动回滚包。", "Hardware verification failed."),
+                            L("⛔ 原厂硬件白名单拦截（拒绝刷入）", "⛔ Hardware Whitelist Blocked"),
+                            MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        return;
+                    }
+                    if (wl.HasWirelessDonglePlugged)
+                    {
+                        MessageBox.Show(this, L("安全红线拦截：请先拔掉无线接收器，仅插 USB 有线直连后再回滚原厂固件。", "Unplug wireless dongle first before rolling back."), L("请先拔掉无线接收器", "Unplug Wireless Dongle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return;
+                    }
+                    if (MessageBox.Show(this, L("✓ 原厂硬件白名单校验通过！确认一键回滚至 100% 雷蛇原厂 v1.14.00 固件？\n\n将先清空 Flash 0x098000 持久槽，再启动原厂回滚包（仅刷鼠标，不动接收器）。", "✓ Hardware whitelist passed! Rollback to 100% stock v1.14.00?"), L("一键回滚原厂", "Stock Rollback"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+                    if (_snap.Connected && _snap.HookActive) try { _transport.ClearPersistAndRestoreStock(); } catch { }
+                    string err;
+                    if (FirmwareManager.LaunchUpdaterElevated(_manifest.Rollback, out err)) SetStatus(L("✓ 已启动原厂 v1.14.00 回滚包。", "✓ Stock rollback launched."), UiTheme.Warn);
+                    else SetStatus("✗ " + err, UiTheme.Err);
+                });
         }
         void RunClearPersistentSensor() { RestoreSensorBaseline(); }
         void EmergencyClearPersistSlot() { RestoreSensorBaseline(); MessageBox.Show(this, L("✓ [Ctrl+Shift+R] 已触发清空 Flash 0x098000 持久槽并秒回原厂！", "✓ Clearing Flash 0x098000 & restoring stock!"), "OpenMouseHub", MessageBoxButtons.OK, MessageBoxIcon.Information); }
@@ -1176,7 +1251,7 @@ namespace OpenMouseHub.V3
             using (var dlg = new Form { Text = L("关于 OpenMouseHub · OpenV3", "About OpenMouseHub"), ClientSize = new Size(490, 270), FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, StartPosition = FormStartPosition.CenterParent, BackColor = UiTheme.Bg, ForeColor = UiTheme.Text, Font = new Font("Microsoft YaHei UI", 9.0f) })
             {
                 dlg.Controls.Add(new Label { Text = L("OpenMouseHub · 全自研开源外设矩阵", "OpenMouseHub · Open-Source Matrix"), Font = new Font("Microsoft YaHei UI", 11.2f, FontStyle.Bold), ForeColor = UiTheme.Accent, Location = new Point(20, 16), AutoSize = true });
-                dlg.Controls.Add(new Label { Text = L("• Viper V3 Pro OpenV3 v1.19.00（Flash 0x098000 掉电持久化）与 Viper V4 Pro v1.13.00\n  均由 Qiye-Theideamaker & loannes 从头逆向自研。\n• 严格非盈利开源，严禁商用倒卖。QQ 交流群：572340722", "Independently built by Qiye-Theideamaker & loannes. Strictly non-commercial open source."), ForeColor = UiTheme.Muted, Location = new Point(20, 52), Size = new Size(450, 76) });
+                dlg.Controls.Add(new Label { Text = L("• Viper V3 Pro OpenV3 v1.20.01（非阻塞硬件帧同步 + 原厂硬件白名单熔断 + Flash 0x098000 持久化）\n  由 Qiye-Theideamaker & loannes 从头逆向自研。\n• 严格非盈利开源，严禁商用倒卖。QQ 交流群：572340722", "Independently built by Qiye-Theideamaker & loannes. Strictly non-commercial open source."), ForeColor = UiTheme.Muted, Location = new Point(20, 52), Size = new Size(450, 76) });
                 var b1 = MakeMiniBtn(L("访问 GitHub 开源仓库", "Open GitHub Repository"), new Point(20, 140), 450); b1.Height = 36; b1.BackColor = UiTheme.AccentSoft; b1.ForeColor = UiTheme.Accent; b1.FlatAppearance.BorderColor = UiTheme.Accent; b1.Click += (s, e) => { try { Process.Start(new ProcessStartInfo { FileName = ErrorReporter.V4P_REPO_URL, UseShellExecute = true }); } catch { } };
                 var b3 = MakeMiniBtn(L("关闭", "Close"), new Point(382, 220), 88); b3.Click += (s, e) => dlg.Close();
                 dlg.Controls.AddRange(new Control[] { b1, b3 }); dlg.ShowDialog(this);

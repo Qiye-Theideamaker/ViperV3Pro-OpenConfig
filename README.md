@@ -1,6 +1,8 @@
 # ViperV3Pro-OpenConfig
 
-**Razer Viper V3 Pro 开源离线驱动 (`ViperConfig 3`) 与全自研非阻塞硬件帧同步固件源码 (`OpenV3 v1.20.00`)**
+> **【刷机须知】** 本工具与方案仅基于原厂正品标准硬件测试验证。市面上部分第三方搬板或魔改鼠标可能存在非原厂硬件差异，强行刷机存在变砖风险；工具已启用原厂硬件特征校验，请务必确认主板来源后再操作。
+
+**Razer Viper V3 Pro 开源离线驱动 (`ViperConfig 3 v2.1.03`) 与全自研非阻塞硬件帧同步固件源码 (`OpenV3 v1.20.01`)**
 
 [English README](./README_EN.md) | [更新日志 (CHANGELOG)](./CHANGELOG.md) | [许可协议 (LICENSE)](./LICENSE)
 
@@ -13,7 +15,8 @@
 
 ## 核心特性
 
-### 1. `ViperConfig 3`（v2.1.02）— 极轻离线绿色驱动
+### 1. `ViperConfig 3`（v2.1.03）— 极轻离线绿色驱动
+- **原厂正品硬件白名单校验（刷前强拦截）**：刷入固件、一键回滚原厂以及运行 `V3PatchBuilder.exe` 前，自动执行 7 项原厂标准硬件特征白名单校验（USB `VID=0x1532 / PID=0x00C0 / bcdDevice=0x0100`、USB 厂商/产品描述符、原厂固件版本指纹 `00:87 & 00:81`、原厂传感签名 `0B:80 & 0B:8E`、Focus Pro 35K Gen-2 原生协议栈、工厂出厂序列号指纹 `00:82` 以及物理传感器芯片 ID `0x59`），凡与原厂正品特征不符的异常主板一律弹窗拦截、拒绝刷入；
 - **零雷云、零后台驻留**：基于纯 C# WinForms (`.NET Framework 4.8`) 构建，Windows 10/11 原生免安装运行；
 - **全异步 HID 串行 IO 队列**：支持有线与 8K HyperPolling 无线接收器全系 PID（`0x00C0 / 0x00C1 / 0x00B3 / 0x00A4 / 0x00DE / 0x00DF`），支持浅休眠热唤醒自动秒连；
 - **连续传感精调滑杆**：
@@ -28,8 +31,9 @@
   5. 开发者 SPI 调试器硬拦截 `b06:62 = 0x00` 防止传感器停振；
 - **一键急救与清槽**：内置 `Ctrl + Shift + R` 与命令行 `ViperConfig3.exe --clear-persist`，无需重刷固件即可 1 秒清空 Flash 持久槽并恢复原厂态。
 
-### 2. `OpenV3 v1.20.00` — 全自研零掉帧固件与非阻塞硬件帧同步源码 (`OpenV3Pro/`)
+### 2. `OpenV3 v1.20.01` — 全自研零掉帧固件与非阻塞硬件帧同步源码 (`OpenV3Pro/`)
 - **100% 基于原厂 `v1.14.00_r2` 从头纯 C 编写，零第三方闭源补丁代码**；
+- **固件底层芯片 ID 白名单熔断（二次物理防变砖）**：`apply_persistent_cfg()` 与所有写操作前先在原子锁内校验传感器 Bank 0 物理芯片 ID（白名单仅放行原厂标准 Focus Pro 35K Gen-2 `0x59`），非原厂芯片一律零写入并自动旁路退回原厂流；
 - **零掉帧实机底座**：`mode2_hook` 严格模式变更门控（主循环平时 0 SPI 开销）+ `60 ns` 原子整段 `RAM_SPI_BUSY` 总线大锁，彻底避免与 8K `MOTION_BURST` 抢占 SPI 总线，实测 20K 异步 0 卡顿、0 断点、0 撕裂；
 - **非阻塞硬件闭环帧同步 (DPLL)**：
   - 经完整反汇编核验，选用 100% 空闲的高编号硬件通道 **`GPIOTE[7] (P1.00 下降沿) → PPI[12] → TIMER4 CC[4/5]`** 捕获传感器帧同步脉冲相位；
@@ -77,8 +81,8 @@ cd ViperConfig3
 dotnet build ViperConfig3/ViperConfig3.csproj -c Release
 ```
 
-### 本地生成 `OpenV3 v1.20.00` 补丁固件
-方式一（Windows 推荐，零依赖）：编译或使用 `V3PatchBuilder.exe`，把从雷蛇官网下载的官方原厂 `ViperV3Pro_00C100C0_FirmwareUpdater_v1.14.00_r2.exe` 拖到 `V3PatchBuilder.exe` 图标上（或放同目录双击运行），1 秒自动在 `patched_v3\` 目录生成 `ViperV3Pro_OpenV3_v1.20.00_FrameSync.exe` 与 `ViperV3Pro_StockRollback_v1.20.99.exe`。
+### 本地生成 `OpenV3 v1.20.01` 补丁固件
+方式一（Windows 推荐，零依赖）：编译或使用 `V3PatchBuilder.exe`，**用 USB 线直连原厂正品 V3 Pro（拔掉无线接收器）**后，把从雷蛇官网下载的官方原厂 `ViperV3Pro_00C100C0_FirmwareUpdater_v1.14.00_r2.exe` 拖到 `V3PatchBuilder.exe` 图标上（或放同目录双击运行），通过 7 项原厂硬件白名单校验后自动在 `patched_v3\` 目录生成 `ViperV3Pro_OpenV3_v1.20.01_FrameSync.exe` 与 `ViperV3Pro_StockRollback_v1.20.99.exe`。
 
 方式二（开发者从 C 源码全量重编）：安装 `clang` 与 Python 3 后在本地运行：
 ```bash

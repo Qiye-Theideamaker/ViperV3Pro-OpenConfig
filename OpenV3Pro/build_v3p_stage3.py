@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-OpenV3Pro 阶段 3 · 全自研硬件闭环帧同步 + Flash 掉电持久化固件构建与校验器 (v1.20.00)
+OpenV3Pro 阶段 3 · 全自研硬件闭环帧同步 + Flash 掉电持久化 + 原厂硬件 ID 白名单熔断固件构建与校验器 (v1.20.01)
 基线：官方原厂 ViperV3Pro_00C100C0_FirmwareUpdater_v1.14.00_r2.exe（零第三方代码）
 构建链：本机 clang (--target=thumbv7em-none-eabi -mcpu=cortex-m4 -Os) 编译 openv3_stage3.c
        -> 纯 Python 零依赖 ELF 静态链接器重定位到 Flash 0x029D00 (RAM 0x20034028)
@@ -233,13 +233,13 @@ def main():
     patched[MODE1_CALL2_BL        - FLASH_BASE : MODE1_CALL2_BL        - FLASH_BASE + 4] = encode_bl(MODE1_CALL2_BL,        PAYLOAD_FLASH_ADDR + 4)
     patched[MODE2_CALL_BL         - FLASH_BASE : MODE2_CALL_BL         - FLASH_BASE + 4] = encode_bl(MODE2_CALL_BL,         PAYLOAD_FLASH_ADDR + 8)
     patched[MOTION_BURST_CALLSITE - FLASH_BASE : MOTION_BURST_CALLSITE - FLASH_BASE + 4] = encode_bl(MOTION_BURST_CALLSITE, PAYLOAD_FLASH_ADDR + 12)
-    patched[VERSION_BYTES_ADDR    - FLASH_BASE : VERSION_BYTES_ADDR    - FLASH_BASE + 4] = b"\x01\x14\x00\x00"  # v1.20.00
+    patched[VERSION_BYTES_ADDR    - FLASH_BASE : VERSION_BYTES_ADDR    - FLASH_BASE + 4] = b"\x01\x14\x01\x00"  # v1.20.01
 
-    patched_bin = os.path.join(OUT_ROOT, "Dev2_OpenV3_v1.20.00.bin")
+    patched_bin = os.path.join(OUT_ROOT, "Dev2_OpenV3_v1.20.01.bin")
     open(patched_bin, "wb").write(patched)
 
     # 生成 ELF 并用 objdump 全量核验 5 个 Hook 与 Payload 反汇编
-    elf_path = os.path.join(OUT_ROOT, "Dev2_OpenV3_v1.20.00.elf")
+    elf_path = os.path.join(OUT_ROOT, "Dev2_OpenV3_v1.20.01.elf")
     ehdr_sz, phdr_sz, shdr_sz = 52, 32, 40
     shstr = b"\x00.text\x00.shstrtab\x00"
     text_off = 96; shstr_off = text_off + len(patched); shoff = (shstr_off + len(shstr) + 3) & ~3
@@ -264,7 +264,7 @@ def main():
         print(f"Hook [{nm:8s}]:", [ln.strip() for ln in r.stdout.splitlines() if f"{a0:x}:" in ln][0])
 
     r_pay = subprocess.run(["/usr/bin/objdump", "-d", "--triple=thumbv7em-none-eabi", f"--start-address=0x{PAYLOAD_FLASH_ADDR:x}", f"--stop-address=0x{PAYLOAD_FLASH_ADDR+len(payload):x}", elf_path], capture_output=True, text=True)
-    asm_path = os.path.join(OUT_ROOT, "payload_v1.20.00.asm")
+    asm_path = os.path.join(OUT_ROOT, "payload_v1.20.01.asm")
     open(asm_path, "w").write(r_pay.stdout)
     pay_lines = [ln for ln in r_pay.stdout.splitlines() if re.match(r"^\s+[0-9a-f]+:", ln)]
     unknowns = [ln for ln in pay_lines if "<unknown>" in ln]
@@ -274,19 +274,19 @@ def main():
     for ln in pay_lines[:6]:
         print(" ", ln)
 
-    # 1) 生成 OpenV3 v1.20.00 更新器 (只刷鼠标安全锁 DevFWUpdate1=0, FlashFWUpdate1=0)
+    # 1) 生成 OpenV3 v1.20.01 更新器 (只刷鼠标安全锁 DevFWUpdate1=0, FlashFWUpdate1=0)
     ed_fw = {k: v for k, v in ed.items() if not re.match(r"^Dev2FWLine\d+$", k)}
     hex_lines = bin_to_ihex_lines(patched, FLASH_BASE, start_rec)
     for i, ln in enumerate(hex_lines): ed_fw[f"Dev2FWLine{i}"] = (1, ln)
     ed_fw["Dev2FWLineNum"] = (8, len(hex_lines))
-    ed_fw["DevFWVer2"] = (1, "1.20.00")
+    ed_fw["DevFWVer2"] = (1, "1.20.01")
     ed_fw["DevFWUpdate1"] = (8, 0)
     ed_fw["FlashFWUpdate1"] = (8, 0)
     ed_fw["DevFWUpdate2"] = (8, 1)
     res_fw = build_resources(hdr_bytes, ver, types, ed_fw)
-    fw_exe = os.path.join(OUT_ROOT, "ViperV3Pro_OpenV3_v1.20.00_FrameSync.exe")
+    fw_exe = os.path.join(OUT_ROOT, "ViperV3Pro_OpenV3_v1.20.01_FrameSync.exe")
     sz1, sha1 = repack_sfx(stock_exe, res_fw, fw_exe)
-    print(f"\n[OK] OpenV3 v1.20.00: {fw_exe}\n     size={sz1:,} B, SHA-256={sha1}")
+    print(f"\n[OK] OpenV3 v1.20.01: {fw_exe}\n     size={sz1:,} B, SHA-256={sha1}")
     print(f"     ScatterLen: 0x{ORIG_SCATTER_LEN:X} -> 0x{new_scatter_len:X} (+{new_scatter_len-ORIG_SCATTER_LEN} B), RAM end=0x{ORIG_SCATTER_DST+new_scatter_len:08X}")
 
     # 2) 生成 v1.20.99 100% 逐字节原厂回滚包（确保可从 v1.20.00 无损回滚至原厂 v1.14.00）

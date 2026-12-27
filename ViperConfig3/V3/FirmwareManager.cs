@@ -73,12 +73,13 @@ namespace OpenMouseHub.V3
             var mf = new FirmwareManifest { SourceDesc = "本地目录自动扫描: " + (dirs.Count > 0 ? dirs[0] : exeDir) };
             var specs = new[]
             {
-                new { Ver = "1.20.00", Title = "v1.20.00 全自研非阻塞硬件帧同步 + Flash 持久化版 (OpenV3)", Patterns = new[] { "*OpenV3*1.20*.exe", "*FrameSync*.exe", "*OpenV3*1.19*.exe" }, IsRb = false,
+                new { Ver = "1.20.01", Title = "v1.20.01 全自研非阻塞硬件帧同步 + 原厂硬件白名单熔断版 (OpenV3)", Patterns = new[] { "*OpenV3*1.20.01*.exe", "*OpenV3*1.20*.exe", "*FrameSync*.exe", "*OpenV3*1.19*.exe" }, IsRb = false,
                       Notes = new[] {
-                          "100% 基于雷蛇官方 v1.14.00_r2 纯 C 从头自研（零第三方代码），专为 Focus Pro 35K Gen-2 (PID=0x59) 打造",
-                          "完整继承 v1.19.02 实测 0 卡顿 0 掉帧底座（mode2_hook 严格门控 + 60ns 原子整段 RAM_SPI_BUSY 总线大锁）",
-                          "新增非阻塞纯硬件闭环帧同步（GPIOTE[7] P1.00 -> PPI[12] -> TIMER4 CC[4/5] + 无 IRQ 依赖 SPIM3 极速轮询）：1K/2K/4K/8K + 16K 全整倍锁相（含 2K+16K / 4K+16K / 8K+16K）！",
-                          "关闭帧同步时 0 硬件写、0 SPI 开销（与 v1.19.02 完全一致）；内置安全锁（DevFWUpdate1=0）绝不动无线接收器！"
+                          "【刷机须知】本工具与方案仅基于原厂正品标准硬件测试验证。市面上部分第三方搬板或魔改鼠标可能存在非原厂硬件差异，强行刷机存在变砖风险；工具已启用原厂硬件特征校验，请务必确认主板来源后再操作。",
+                          "100% 基于雷蛇官方 v1.14.00_r2 纯 C 从头自研（零第三方代码），专为原厂标准 Focus Pro 35K Gen-2 (PID=0x59) 打造",
+                          "v1.20.01 新增固件底层传感器芯片 ID 白名单熔断（仅放行 0x59 原厂标准芯片），并配合上位机 7 项原厂硬件白名单校验双层防变砖",
+                          "非阻塞纯硬件闭环帧同步（GPIOTE[7] P1.00 -> PPI[12] -> TIMER4 CC[4/5] + 无 IRQ 依赖 SPIM3 极速轮询）：支持无线 1K/2K/4K/8K + 16K 全整倍锁相！",
+                          "关闭帧同步时 0 硬件写、0 SPI 开销；内置安全锁（DevFWUpdate1=0）绝不动无线接收器！"
                       } },
                 new { Ver = "1.14.00", Title = "v1.20.99 一键无损回滚原厂 v1.14.00", Patterns = new[] { "*StockRollback*1.20.99*.exe", "*StockRollback*1.19.99*.exe", "*V3*Rollback*.exe", "*StockRollback*.exe" }, IsRb = true,
                       Notes = new[] {
@@ -112,7 +113,7 @@ namespace OpenMouseHub.V3
                 var rel = new FirmwareRelease
                 {
                     Version = sp.Ver, Title = sp.Title, Type = sp.IsRb ? "rollback" : "custom",
-                    FileName = found != null ? Path.GetFileName(found) : (sp.IsRb ? "ViperV3Pro_StockRollback_v1.20.99.exe" : "ViperV3Pro_OpenV3_v1.20.00_FrameSync.exe"),
+                    FileName = found != null ? Path.GetFileName(found) : (sp.IsRb ? "ViperV3Pro_StockRollback_v1.20.99.exe" : "ViperV3Pro_OpenV3_v1.20.01_FrameSync.exe"),
                     ResolvedPath = found ?? "", FileExists = found != null, Sha256Valid = found != null
                 };
                 rel.Notes.AddRange(sp.Notes);
