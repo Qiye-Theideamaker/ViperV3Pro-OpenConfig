@@ -2,7 +2,7 @@
 
 > **[Flashing Notice]** This tool and firmware are verified ONLY on genuine stock factory hardware. Some third-party re-shelled or modified mice may contain non-stock hardware differences that risk bricking if flashed; genuine hardware verification is enabled—please verify your PCB origin before proceeding.
 
-**Open-source offline configuration tool (`ViperConfig 3 v2.1.03`) and clean-room firmware patch source (`OpenV3 v1.20.01` with non-blocking hardware frame sync & genuine hardware protection) for Razer Viper V3 Pro.**
+**Open-source offline configuration tool (`ViperConfig 3 v2.1.04`) and clean-room firmware patch source (`OpenV3 v1.20.01` with non-blocking hardware frame sync & genuine hardware protection) for Razer Viper V3 Pro.**
 
 [简体中文 README](./README.md) | [CHANGELOG](./CHANGELOG.md) | [LICENSE](./LICENSE)
 

@@ -20,7 +20,7 @@ namespace OpenMouseHub.Core
     public static class ErrorReporter
     {
         public const string APP_NAME = "ViperConfig 3";
-        public const string APP_VERSION = "v2.1.03";
+        public const string APP_VERSION = "v2.1.04";
         public const string V4P_REPO_URL = "https://github.com/Qiye-Theideamaker/ViperV3Pro-OpenConfig";
         public const string REPO_ISSUES_NEW = "https://github.com/Qiye-Theideamaker/ViperV3Pro-OpenConfig/issues/new";
         public const string V3P_FW_AUTHOR_NAME = "Qiye-Theideamaker & loannes";

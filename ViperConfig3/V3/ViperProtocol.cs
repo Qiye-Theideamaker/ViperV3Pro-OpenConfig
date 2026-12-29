@@ -169,7 +169,7 @@ namespace OpenMouseHub.V3
 
         public int FpsMode = 0;          // 0=原厂动态, 1=13K, 2=16K, 3=20K, 4=原厂高帧
         public int MotionSync = -1;      // 0=Off, 1=On
-        public int CpiDownshift = -1;    // 0=On(Default), 1=Disabled(0x40)
+        public int CpiDownshift = -1;    // 1=Disabled(b05:44[6]=1/原厂默认0x45 关降档), 0=Enabled(0x05 开降档)
         public int LandingRaw = 2;       // 0..255 原始寄存器字节值（UI 滑杆对齐 V4P 0..32 连续精调）
         public int LandingLevel = 0;     // 兼容旧测试：0=6.25ms(0x02), 1=12.5ms(0x10), 2=50ms(0x27), 3=450ms(0x90)
         public int DeadzoneRaw = 32;     // 0..63 (与 V4P 完全一致)
@@ -399,6 +399,7 @@ namespace OpenMouseHub.V3
                 t.MotionSync    = pc.MotionSyncOn ? 1 : 0;
                 t.CpiDownshift  = pc.DownshiftDisabled ? 1 : 0;
                 t.DisableRest   = pc.RestDisabled ? 1 : 0;
+                t.Reg5_44       = (byte)(pc.DownshiftDisabled ? 0x45 : 0x05);
                 if (t.FpsMode == 3) { t.Reg6_53 = 1; t.Reg6_62 = 1; t.Reg7_42 = 0x11; }
                 else if (t.FpsMode == 2) { t.Reg6_53 = 1; t.Reg6_62 = 1; t.Reg7_42 = 0x14; }
                 else if (t.FpsMode == 1) { t.Reg6_53 = 1; t.Reg6_62 = 1; t.Reg7_42 = 0x1A; }
@@ -407,8 +408,8 @@ namespace OpenMouseHub.V3
             else
             {
                 t.FpsMode = 0; t.DeadzoneRaw = 0x20; t.LandingRaw = 2; t.LandingLevel = 0; t.HighDpiPreset = 1;
-                t.MotionSync = 1; t.CpiDownshift = 0; t.DisableRest = 1;
-                t.Reg6_6B = 0x20; t.Reg0C_4D = 0x02; t.Reg18_54 = 0x02; t.Reg0D_4F = 0x80;
+                t.MotionSync = 1; t.CpiDownshift = 1; t.DisableRest = 1;
+                t.Reg5_44 = 0x45; t.Reg6_6B = 0x20; t.Reg0C_4D = 0x02; t.Reg18_54 = 0x02; t.Reg0D_4F = 0x80;
             }
         }
 

@@ -1156,7 +1156,7 @@ namespace OpenMouseHub.V3
             if (_previewMode) { SetStatus("✓ [预览] 已切换至 " + names[presetIdx], UiTheme.Accent); return; }
             if (!_snap.Connected || !_snap.HookActive || !_snap.Sensor.FlashPersistSupported) { SetStatus(L("请先连接已刷 OpenV3 v1.19.02 的 V3 Pro。", "Requires OpenV3 v1.19.02."), UiTheme.Warn); return; }
 
-            // ★ 像 V4P 一样仅组合死区与落地平滑：保留当前刷新率与帧同步状态，并保持实测零撕裂的安全基线 (高DPI=0x80, 关降档=OFF)！
+            // ★ 像 V4P 一样仅组合死区与落地平滑：保留当前刷新率与帧同步状态，并保持原厂安全基线 (高DPI=0x80, 关降档=ON 即 b05:44[6]=1/0x45)！
             byte keepFps = (byte)_selectedFpsMode;
             byte baseMask = (byte)(OpenV3PersistConfig.MASK_DEADZONE | OpenV3PersistConfig.MASK_LANDING |
                                    OpenV3PersistConfig.MASK_HIGHDPI | OpenV3PersistConfig.MASK_MOTIONSYNC |
@@ -1166,11 +1166,11 @@ namespace OpenMouseHub.V3
 
             OpenV3PersistConfig cfg = null;
             if (presetIdx == 1)
-                cfg = new OpenV3PersistConfig { Valid = true, EnableMask = baseMask, FpsMode = keepFps, Deadzone = 32, LandingVal = 2, HighDpiVal = 0x80, MotionSyncOn = false, DownshiftDisabled = false, RestDisabled = true, FrameSyncOn = keepFs };
+                cfg = new OpenV3PersistConfig { Valid = true, EnableMask = baseMask, FpsMode = keepFps, Deadzone = 32, LandingVal = 2, HighDpiVal = 0x80, MotionSyncOn = false, DownshiftDisabled = true, RestDisabled = true, FrameSyncOn = keepFs };
             else if (presetIdx == 2)
-                cfg = new OpenV3PersistConfig { Valid = true, EnableMask = baseMask, FpsMode = keepFps, Deadzone = 0, LandingVal = 2, HighDpiVal = 0x80, MotionSyncOn = false, DownshiftDisabled = false, RestDisabled = true, FrameSyncOn = keepFs };
+                cfg = new OpenV3PersistConfig { Valid = true, EnableMask = baseMask, FpsMode = keepFps, Deadzone = 0, LandingVal = 2, HighDpiVal = 0x80, MotionSyncOn = false, DownshiftDisabled = true, RestDisabled = true, FrameSyncOn = keepFs };
             else if (presetIdx == 3)
-                cfg = new OpenV3PersistConfig { Valid = true, EnableMask = baseMask, FpsMode = keepFps, Deadzone = 0, LandingVal = 0, HighDpiVal = 0x80, MotionSyncOn = false, DownshiftDisabled = false, RestDisabled = true, FrameSyncOn = keepFs };
+                cfg = new OpenV3PersistConfig { Valid = true, EnableMask = baseMask, FpsMode = keepFps, Deadzone = 0, LandingVal = 0, HighDpiVal = 0x80, MotionSyncOn = false, DownshiftDisabled = true, RestDisabled = true, FrameSyncOn = keepFs };
 
             RunBgIo(L("单包写入 Flash 0x098000 并立即生效：", "Writing Flash 0x098000: ") + names[presetIdx] + "...", () => {
                 bool ok = (presetIdx == 0) ? _transport.ClearPersistAndRestoreStock() : _transport.WritePersistConfig(cfg);

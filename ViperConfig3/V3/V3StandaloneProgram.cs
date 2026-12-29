@@ -112,6 +112,19 @@ namespace OpenMouseHub.V3
                 if (!ViperTransport.IsSupportedV3Pid(0x00C0) || !ViperTransport.IsSupportedV3Pid(0x00C1) || !ViperTransport.IsSupportedV3Pid(0x00B3) || !ViperTransport.IsSupportedV3Pid(0x00A4))
                     throw new Exception("V3 PID matrix fail");
                 if (ViperTransport.NormalizeDpi(50000) != 35000) throw new Exception("V3 35K clamp fail");
+                // b05:44[6] 极性断言：原厂空槽应为 0x45 (bit6=1, 关降档)；DownshiftDisabled=true -> 0x45，false -> 0x05
+                var tStock = new SensorTelemetry();
+                ViperTransport.SyncTelemetryFromPersist(tStock, new OpenV3PersistConfig());
+                if (tStock.CpiDownshift != 1 || tStock.Reg5_44 != 0x45)
+                    throw new Exception("V3 stock empty persist must report CpiDownshift=1 (Disabled) and Reg5_44=0x45");
+                var tOff = new SensorTelemetry();
+                ViperTransport.SyncTelemetryFromPersist(tOff, new OpenV3PersistConfig { Valid = true, EnableMask = OpenV3PersistConfig.MASK_DOWNSHIFT, DownshiftDisabled = true });
+                if (tOff.CpiDownshift != 1 || tOff.Reg5_44 != 0x45)
+                    throw new Exception("V3 DownshiftDisabled=true must set bit6=1 (0x45)");
+                var tOn = new SensorTelemetry();
+                ViperTransport.SyncTelemetryFromPersist(tOn, new OpenV3PersistConfig { Valid = true, EnableMask = OpenV3PersistConfig.MASK_DOWNSHIFT, DownshiftDisabled = false });
+                if (tOn.CpiDownshift != 0 || tOn.Reg5_44 != 0x05)
+                    throw new Exception("V3 DownshiftDisabled=false must clear bit6=0 (0x05)");
                 using (var f3 = new V3MainForm(true, zh, true))
                 {
                     f3.CreateControl();

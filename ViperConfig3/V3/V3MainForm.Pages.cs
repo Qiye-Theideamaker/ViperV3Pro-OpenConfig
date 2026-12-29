@@ -1155,7 +1155,7 @@ namespace OpenMouseHub.V3
             string[] pBadges = { L("原厂", "Stock"), L("推荐", "Best"), L("进阶", "Crisp"), L("极限", "Raw") };
             string[] pSubs = {
                 L("清空 Flash 槽 · 死区 32 + 平滑 2\n100% 恢复雷蛇出厂 Focus Pro 35K 调教", "Clear Flash · DZ 32 + Smooth 2\nPure factory Focus Pro 35K feel"),
-                L("死区 32 + 平滑 2（保留当前刷新率）\n关 MotionSync · 保持原厂高DPI/降档无撕裂", "DZ 32 + Smooth 2 (keeps FPS)\nMSync OFF · Safe stock baseline"),
+                L("死区 32 + 平滑 2（保留当前刷新率）\n关 MotionSync · 保持原厂高DPI/关降档", "DZ 32 + Smooth 2 (keeps FPS)\nMSync OFF · Stock High-DPI / Downshift OFF"),
                 L("死区 0 + 平滑 2（与 V4P 预设③对齐）\n零起手门槛 · V3P 经典极脆抬放防抖", "DZ 0 + Smooth 2 (matches V4P #3)\nInstant start · Micro landing guard"),
                 L("死区 0 + 平滑 0（与 V4P 预设④对齐）\n死区与落地平滑全关 · 纯粹原始手感", "DZ 0 + Smooth 0 (matches V4P #4)\nAll landing/DZ damping OFF · Pure raw")
             };
@@ -1323,14 +1323,14 @@ namespace OpenMouseHub.V3
 
             _chkDisableRest = new CheckBox { Text = L("禁止传感器休眠（零唤醒延迟 · 推荐）", "Disable Sensor Rest (Zero wake lag)"), Location = new Point(16, 316), AutoSize = true, ForeColor = UiTheme.Text };
             _chkMotionSync  = new CheckBox { Text = L("动作同步 Motion Sync（平滑轨迹 · 略增半帧延迟，原厂默认开）", "Motion Sync (Smoother · slight latency, stock ON)"), Location = new Point(360, 316), AutoSize = true, ForeColor = UiTheme.Text };
-            _chkDownshift   = new CheckBox { Text = L("关闭静置降档（实验项 b05:44 · 原厂关，开启可能引起断点）", "Disable Idle Downshift (Experimental b05:44 · keep OFF)"), Location = new Point(16, 344), AutoSize = true, ForeColor = UiTheme.Muted };
+            _chkDownshift   = new CheckBox { Text = L("关闭低速 CPI 降档（b05:44[6]=1 · 原厂默认已关，建议保持勾选）", "Disable Low-Speed CPI Downshift (b05:44[6]=1 · Stock ON, recommended)"), Location = new Point(16, 344), AutoSize = true, ForeColor = UiTheme.Text };
             _chkMotionSync.CheckedChanged += (s, e) => { if (!_loadingUi) MarkDirty(true); };
             _chkDownshift.CheckedChanged += (s, e) => {
                 if (!_loadingUi)
                 {
                     MarkDirty(true);
-                    if (_chkDownshift.Checked)
-                        SetStatus(L("⚠ 实验项：开启「关闭静置降档 (b05:44)」可能引起甩鼠断点撕裂，若异常按 Ctrl+Shift+R 或取消勾选即可！", "⚠ Experimental: b05:44 bit6 may cause tracking skips; uncheck or Ctrl+Shift+R to reset."), UiTheme.Warn);
+                    if (!_chkDownshift.Checked)
+                        SetStatus(L("提示：取消勾选将开启低速 CPI 降档（b05:44[6] 清位为 0），高 DPI 慢速微动可能变粘；建议保持勾选与原厂一致。", "Note: unchecking enables low-speed CPI downshift (b05:44[6]=0); keeping it checked matches stock."), UiTheme.Warn);
                 }
             };
             _chkDisableRest.CheckedChanged += (s, e) => { if (!_loadingUi) MarkDirty(true); };
